@@ -145,7 +145,9 @@ export function matchRetailProduct(value: string, catalog: readonly RetailCatalo
     const contained = wanted.includes(candidate) || candidate.includes(wanted);
     const category = normalizeProductName(product.catalogKey.split(":")[0] ?? "");
     const categoryBonus = wantedTokens.has(category) ? 0.2 : 0;
-    return { product, score: (contained ? 1 : coverage) + categoryBonus };
+    // Si dos nombres están contenidos (por ejemplo "Chuleta" y "Chuleta
+    // ahumada"), gana el más específico y no el primero que devolvió la base.
+    return { product, score: (contained ? 1 + common / 100 : coverage) + categoryBonus };
   }).sort((left, right) => right.score - left.score);
 
   if (!ranked[0] || ranked[0].score < 0.6) return undefined;
@@ -198,6 +200,15 @@ function parsedLine(item: RetailInputItem) {
     return { rawText, productText: byAmount[4].trim(), quantity: null, unit: "COP", amount };
   }
 
+  // En el ingreso manual es frecuente escribir el producto primero y dejar el
+  // presupuesto entre paréntesis: "Pulpa de cerdo (50.000)".
+  const trailingAmount = rawText.match(/^(.+?)\s*\(\s*\$?\s*([\d.,]+)\s*(mil|k)?\s*(?:pesos?)?\s*\)$/i);
+  if (trailingAmount) {
+    let amount = numericValue(trailingAmount[2]);
+    if (trailingAmount[3] && amount < 1_000) amount *= 1_000;
+    return { rawText, productText: trailingAmount[1].trim(), quantity: null, unit: "COP", amount };
+  }
+
   // Cantidades por pieza no tienen equivalencia segura a kilos. Se usa 1 kg
   // provisional para aplicar el precio del catálogo y se conserva la línea
   // original en notes para que el operario defina el peso real en el panel.
@@ -215,7 +226,7 @@ function parsedLine(item: RetailInputItem) {
   const plainQuantity = rawText.match(/^(\d+(?:[.,]\d+)?)\s+(?:de\s+)?(.+)$/i);
   if (plainQuantity) {
     const productText = plainQuantity[2].trim();
-    const countedProduct = /\b(?:pechugas?|piernas?\s+(?:y\s+)?pernil(?:es)?)\b/i.test(productText);
+    const countedProduct = /\b(?:chuletas?|pechugas?|pollos?\s+enteros?|patas?\s+de\s+res|piernas?\s+(?:y\s+)?pernil(?:es)?)\b/i.test(productText);
     return {
       rawText,
       productText,

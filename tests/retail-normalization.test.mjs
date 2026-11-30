@@ -96,6 +96,24 @@ test("conserva todas las líneas cuando el cliente pide por valor con punto de m
   ]);
 });
 
+test("conserva cantidades por pieza y presupuestos escritos después del producto", () => {
+  const extendedCatalog = [
+    ...catalog,
+    { id: "chuleta-normal", name: "Chuleta", catalogKey: "cerdo:chuleta", pricePerKg: 13_000 },
+    { id: "chuleta-ahumada", name: "Chuleta ahumada", catalogKey: "cerdo:chuleta ahumada", pricePerKg: 24_000 },
+  ];
+  const items = normalizeRetailItems([], [
+    "4 chuletas ahumadas medianas",
+    "Pulpa de cerdo (50.000)",
+  ].join("\n"), extendedCatalog);
+
+  assert.equal(items.length, 2);
+  assert.deepEqual(items.map(({ product_name, quantity, unit, actual_quantity, notes }) => ({ product_name, quantity, unit, actual_quantity, notes })), [
+    { product_name: "Chuleta ahumada", quantity: 4, unit: "und", actual_quantity: null, notes: "4 chuletas ahumadas medianas" },
+    { product_name: "Pulpa", quantity: 2.273, unit: "kg", actual_quantity: 2.273, notes: "Pulpa de cerdo (50.000)" },
+  ]);
+});
+
 test("no convierte nombre, dirección, barrio, instrucciones ni pago en productos", () => {
   const extendedCatalog = [
     ...catalog,
