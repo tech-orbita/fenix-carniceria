@@ -808,9 +808,13 @@ export async function deleteRetailOrder(orderId: string) {
   const supabase = await sessionClient();
   const { data, error } = await supabase
     .from("orders")
-    .delete()
+    // Minoristas también debe conservar una papelera recuperable. El borrado
+    // físico eliminaba en cascada productos e historial, haciendo imposible
+    // reconstruir un pedido cuando se pulsaba Eliminar por error.
+    .update({ deleted_at: new Date().toISOString() })
     .eq("id", Number(orderId))
     .eq("customer_type", "retail")
+    .is("deleted_at", null)
     .select("order_number")
     .maybeSingle();
   if (error || !data) return { ok: false as const, message: "No se pudo eliminar el pedido." };
