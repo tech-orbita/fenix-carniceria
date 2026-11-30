@@ -78,6 +78,17 @@ function paymentMethodLabel(order: Order) {
   return order.paymentMethod ? paymentMethodLabels[order.paymentMethod] ?? order.paymentMethod : "Por definir";
 }
 
+function orderNoteSections(value: string) {
+  const parts = value.split(/\s*·\s*/).map((part) => part.trim()).filter(Boolean);
+  const pendingData = parts
+    .filter((part) => /^Datos pendientes:/i.test(part))
+    .map((part) => part.replace(/^Datos pendientes:\s*/i, ""))
+    .filter(Boolean)
+    .join(", ");
+  const customerNotes = parts.filter((part) => !/^Datos pendientes:/i.test(part)).join(" · ");
+  return { customerNotes, pendingData };
+}
+
 function orderSourceLabel(order: Order) {
   if (order.source === "agent") return "Agente IA";
   if (order.source === "manual") return order.createdBy ? `Manual · ${order.createdBy}` : "Manual";
@@ -237,6 +248,7 @@ function OrderCard({ order, selected, onSelect }: { order: Order; selected: bool
 }
 
 function ThermalTicket({ order, logo }: { order: Order; logo: boolean }) {
+  const noteSections = orderNoteSections(order.notes ?? "");
   return (
     <article aria-label={`Comanda ${order.orderNumber}`} className="thermal-ticket">
       {/* eslint-disable-next-line @next/next/no-img-element -- la comanda impresa necesita una imagen simple, sin optimización */}
@@ -255,7 +267,8 @@ function ThermalTicket({ order, logo }: { order: Order; logo: boolean }) {
       <div className="ticket-total"><span>TOTAL</span><strong>{isQuote(order) || hasPendingValues(order) ? "Pendiente" : money.format(retailTotal(order))}</strong></div>
       <p className="ticket-payment">Pago: {paymentMethodLabel(order)} · {isPaid(order) ? "PAGADO" : "PENDIENTE"}</p>
       {order.formData && <p className="ticket-notes" style={{ whiteSpace: "pre-wrap" }}><b>Pedido por cotizar:</b> {order.formData.order_text}</p>}
-      {order.notes && <p className="ticket-notes"><b>Nota:</b> {order.notes}</p>}
+      {noteSections.customerNotes && <p className="ticket-notes"><b>Observaciones del cliente:</b> {noteSections.customerNotes}</p>}
+      {noteSections.pendingData && <p className="ticket-notes"><b>Dato del domicilio pendiente:</b> {noteSections.pendingData}</p>}
       <p className="ticket-footer">Comprobante de pedido · No es factura electrónica</p>
     </article>
   );
@@ -392,6 +405,7 @@ function OrderDetail({ catalog, order, pending, logo, today, onAdvance, onConver
   const paid = isPaid(order);
   const canBill = order.items.length > 0;
   const pendingValues = hasPendingValues(order);
+  const noteSections = orderNoteSections(order.notes ?? "");
   const scheduledDay = receivedDay(order);
   const copyBill = async () => {
     try {
@@ -453,6 +467,7 @@ function OrderDetail({ catalog, order, pending, logo, today, onAdvance, onConver
         </div>}
         {scheduledDay > today && <div className="rt-alert rt-delivery-alert" role="status"><Icon name="calendar" /><span>Entrega programada para <b>{scheduledDay === addDays(today, 1) ? "mañana" : formatDay(scheduledDay)}</b>.</span><button disabled={pending} onClick={() => onAdvance(order)} type="button">{pending ? "Guardando…" : "Adelantar a hoy"}</button></div>}
         {!helpRequest && pendingValues && <div className="rt-price-warning" role="status"><strong>Pedido pendiente de completar</strong><span>Hay pesos o precios pendientes. Puedes continuar con cualquier acción y completar estos datos cuando corresponda.</span></div>}
+        {!helpRequest && noteSections.pendingData && <div className="rt-alert rt-data-alert" role="status"><Icon name="help" /><span><b>Datos del domicilio pendientes:</b> {noteSections.pendingData}. Este aviso no es una observación del cliente.</span></div>}
         <FormDetails order={order} />
         {order.items.length > 0 && <table className="rt-lines">
           <thead><tr><th scope="col">Producto</th><th scope="col">Peso real</th><th scope="col">Precio/kg</th><th scope="col">Subtotal</th></tr></thead>
@@ -463,7 +478,7 @@ function OrderDetail({ catalog, order, pending, logo, today, onAdvance, onConver
             <td>{retailItemHasPendingPrice(item) ? "Pendiente" : pendingWeight(item) ? "Por pesar" : money.format(retailLineSubtotal(item) ?? 0)}</td>
           </tr>)}</tbody>
         </table>}
-        {order.notes && (helpRequest || (phase === "help" && order.notes.length > 240) ? <HelpNotes notes={order.notes} /> : <div className="rt-note"><strong>Indicaciones</strong><p>{order.notes}</p></div>)}
+        {noteSections.customerNotes && (helpRequest || (phase === "help" && noteSections.customerNotes.length > 240) ? <HelpNotes notes={noteSections.customerNotes} /> : <div className="rt-note"><strong>Observaciones del cliente</strong><p>{noteSections.customerNotes}</p></div>)}
         {!helpRequest && <section className="rt-totals">
           <div className="rt-payment">
             <span>Pago · {paymentMethodLabel(order)}</span>
