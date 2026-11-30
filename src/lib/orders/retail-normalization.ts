@@ -31,7 +31,10 @@ export type NormalizedRetailItem = {
   unit_price: number;
 };
 
-const unitPattern = "(?:kg|kgs|kilo|kilos|kilogramo|kilogramos|lb|lbs|lib|libra|libras)";
+// En los chats de Fénix los clientes también abrevian "libras" como "L"
+// (por ejemplo, "6L pechuga"). En pedidos de carne esa abreviatura se trata
+// como libra; dejarla como una cantidad sin unidad la convertía en kilos.
+const unitPattern = "(?:kg|kgs|kilo|kilos|kilogramo|kilogramos|lb|lbs|lib|libra|libras|l)";
 
 export function normalizeRetailCustomerName(value: unknown) {
   const name = String(value ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
@@ -193,7 +196,9 @@ function parsedLine(item: RetailInputItem) {
     };
   }
 
-  const byAmount = rawText.match(/^(por\s+)?\$?\s*([\d.,]+)\s*(mil|k)?\s*(?:pesos?)?\s*(?:(?:de|en)\s+)?(.+)$/i);
+  // WhatsApp/autocorrect suele dejar "mil" como "miñ" o "min". Solo se
+  // acepta justo después de la cifra para no convertir texto libre en dinero.
+  const byAmount = rawText.match(/^(por\s+)?\$?\s*([\d.,]+)\s*(mil|miñ|min|k)?\s*(?:pesos?)?\s*(?:(?:de|en)\s+)?(.+)$/i);
   if (byAmount && (byAmount[3] || numericValue(byAmount[2]) >= 1_000 || /^por\s+\$?/i.test(rawText) || rawText.startsWith("$"))) {
     let amount = numericValue(byAmount[2]);
     if (byAmount[3] && amount < 1_000) amount *= 1_000;
@@ -301,9 +306,10 @@ export function normalizeRetailItems(
     const pricedByUnit = product?.saleUnit === "und";
     const unitPrice = pricedByUnit ? product.pricePerUnit ?? 0 : product?.pricePerKg ?? 0;
     const counted = parsed.unit === "und" || pricedByUnit;
+    const parsedUnit = /^l$/i.test(parsed.unit) ? "lb" : parsed.unit;
     const normalizedQuantity = parsed.amount != null
       ? (unitPrice > 0 ? parsed.amount / unitPrice : 1)
-      : counted ? Number(parsed.quantity) : toKilograms(Number(parsed.quantity), parsed.unit).quantity;
+      : counted ? Number(parsed.quantity) : toKilograms(Number(parsed.quantity), parsedUnit).quantity;
     if (!Number.isFinite(normalizedQuantity) || normalizedQuantity <= 0) return null;
 
     const canonicalName = product?.name ?? title(parsed.productText);

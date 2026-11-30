@@ -146,6 +146,46 @@ test("prefiere el texto original cuando el paso estructurado corrompe '1 kilo'",
   ]);
 });
 
+test("entiende L como libras en las abreviaturas usadas por clientes", () => {
+  const items = normalizeRetailItems([], "6L pechuga\n2L pulpa", catalog);
+
+  assert.deepEqual(items.map(({ product_name, quantity }) => ({ product_name, quantity })), [
+    { product_name: "Pechuga congelada", quantity: 3 },
+    { product_name: "Pulpa", quantity: 1 },
+  ]);
+});
+
+test("recupera mil cuando el autocorrector escribe miñ", () => {
+  const [item] = normalizeRetailItems([], "20 miñ de pulpa", catalog);
+
+  assert.deepEqual(
+    { product_name: item.product_name, quantity: item.quantity, unit_price: item.unit_price },
+    { product_name: "Pulpa", quantity: 0.909, unit_price: 22_000 },
+  );
+});
+
+test("conserva completa la lista que antes perdió el chorizo", () => {
+  const extendedCatalog = [
+    ...catalog,
+    { id: "blanda", name: "Carne blanda", catalogKey: "res:carne blanda", pricePerKg: 34_000 },
+    { id: "chuleta", name: "Chuleta", catalogKey: "cerdo:chuleta", pricePerKg: 13_000 },
+    { id: "filete", name: "Filete relajado", catalogKey: "pollo:filete relajado", pricePerKg: 22_000 },
+    { id: "chorizo", name: "Chorizo", catalogKey: "otros:chorizo", pricePerKg: 9_000 },
+  ];
+  const items = normalizeRetailItems([], [
+    "3 libras de carne BLANDA",
+    "1 libra de chuleta de cerdo",
+    "3 libras de pechuga relajada",
+    "1 kilo de butifarra",
+    "1 kilo de chorizo",
+  ].join("\n"), extendedCatalog);
+
+  assert.equal(items.length, 5);
+  assert.deepEqual(items.map(({ product_name }) => product_name), [
+    "Carne blanda", "Chuleta", "Pechuga relajada", "Butifarra", "Chorizo",
+  ]);
+});
+
 test("usa molida súper especial por defecto y corriente solo si el cliente lo especifica", () => {
   const items = normalizeRetailItems([], [
     "2 libras de carne molida",
