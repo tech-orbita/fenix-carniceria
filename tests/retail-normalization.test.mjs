@@ -79,6 +79,23 @@ test("no confunde decimales con punto con la numeración de una lista", () => {
   ]);
 });
 
+test("conserva todas las líneas cuando el cliente pide por valor con punto de miles", () => {
+  const items = normalizeRetailItems([], [
+    "50.000 pulpa de cerdo",
+    "20.000 carne molida corriente",
+    "1.5 libras de pechuga",
+    "0.5 libra de costilla de cerdo",
+  ].join("\n"), catalog);
+
+  assert.equal(items.length, 4);
+  assert.deepEqual(items.map(({ product_name, quantity }) => ({ product_name, quantity })), [
+    { product_name: "Pulpa", quantity: 2.273 },
+    { product_name: "Molida Corriente", quantity: 1 },
+    { product_name: "Pechuga congelada", quantity: 0.75 },
+    { product_name: "Costilla", quantity: 0.25 },
+  ]);
+});
+
 test("no convierte nombre, dirección, barrio, instrucciones ni pago en productos", () => {
   const extendedCatalog = [
     ...catalog,
