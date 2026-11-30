@@ -538,7 +538,11 @@ export function RetailPanel({ catalog, orders, pendingId, onAdvance, onConvertHe
     return day >= range.from && day <= range.to;
   }), [orders, range.from, range.to]);
   const searchedOrders = useMemo(() => rangeOrders.filter((order) => !normalized || `${order.orderNumber} ${order.customer} ${order.businessName ?? ""} ${order.phone} ${order.address}`.toLocaleLowerCase("es").includes(normalized)), [normalized, rangeOrders]);
-  const phaseCounts = searchedOrders.reduce<Record<OperationalPhase, number>>((totals, order) => { totals[phaseForStatus(order.status)] += 1; return totals; }, { new: 0, preparing: 0, dispatched: 0, help: 0 });
+  // Los contadores representan el periodo completo. Una búsqueda puede filtrar
+  // la lista visible, pero no debe hacer parecer que desaparecieron pedidos de
+  // las demás etapas.
+  const phaseCounts = rangeOrders.reduce<Record<OperationalPhase, number>>((totals, order) => { totals[phaseForStatus(order.status)] += 1; return totals; }, { new: 0, preparing: 0, dispatched: 0, help: 0 });
+  const operationalCount = rangeOrders.filter((order) => order.status !== "cancelled" && !isHelpRequest(order)).length;
   const operationalOrders = searchedOrders.filter((order) => order.status !== "cancelled" && !isHelpRequest(order));
   const viewOrders = activeView === "all" ? operationalOrders : searchedOrders.filter((order) => phaseForStatus(order.status) === activeView);
   const paymentCounts: Record<PaymentFilter, number> = { all: viewOrders.length, paid: viewOrders.filter(isPaid).length, pending: viewOrders.filter((order) => !isPaid(order)).length };
@@ -574,7 +578,7 @@ export function RetailPanel({ catalog, orders, pendingId, onAdvance, onConvertHe
           <label>Desde<input onChange={(event) => event.target.value && setCustom((current) => ({ ...current, from: event.target.value }))} type="date" value={custom.from} /></label>
           <label>Hasta<input onChange={(event) => event.target.value && setCustom((current) => ({ ...current, to: event.target.value }))} type="date" value={custom.to} /></label>
         </div>}
-        <label className="rt-search"><Icon name="search" /><span className="sr-only">Buscar pedido</span><input onChange={(event) => setQuery(event.target.value)} placeholder="Buscar cliente, pedido, teléfono o dirección" type="search" value={query} /></label>
+        <label className="rt-search"><Icon name="search" /><span className="sr-only">Buscar pedido</span><input onChange={(event) => setQuery(event.target.value)} placeholder="Buscar cliente, pedido, teléfono o dirección" type="search" value={query} />{query ? <button aria-label="Limpiar búsqueda" onClick={() => setQuery("")} title="Mostrar todos los pedidos" type="button">×</button> : null}</label>
         <button aria-label="Descargar pedidos en Excel" className="rt-button rt-export" disabled={!billable.length} onClick={() => void downloadRetailOrders(billable, range)} title="Descargar Excel del periodo" type="button"><Icon name="download" /><span>Descargar Excel</span></button>
       </div>
 
@@ -590,8 +594,8 @@ export function RetailPanel({ catalog, orders, pendingId, onAdvance, onConvertHe
       {preset === "today" && tomorrowOrders.length > 0 && <div className="rt-alert rt-delivery-alert" role="status"><Icon name="calendar" /><span>Hay <b>{tomorrowOrders.length}</b> {tomorrowOrders.length === 1 ? "pedido programado" : "pedidos programados"} para mañana.</span><button onClick={() => { setPreset("tomorrow"); setActiveView("all"); }} type="button">Ver mañana</button></div>}
 
       <nav aria-label="Estado de los pedidos" className="rt-phases">
-        <button aria-pressed={activeView === "all"} className="phase-all" onClick={() => setActiveView("all")} type="button"><span>Movimientos<small>Todo el periodo</small></span><strong>{operationalOrders.length}</strong></button>
-        {(Object.keys(phaseLabels) as OperationalPhase[]).map((phase) => <button aria-pressed={activeView === phase} className={`phase-${phase}`} key={phase} onClick={() => setActiveView(phase)} type="button">
+        <button aria-pressed={activeView === "all"} className="phase-all" onClick={() => { setQuery(""); setActiveView("all"); }} type="button"><span>Movimientos<small>Todo el periodo</small></span><strong>{operationalCount}</strong></button>
+        {(Object.keys(phaseLabels) as OperationalPhase[]).map((phase) => <button aria-pressed={activeView === phase} className={`phase-${phase}`} key={phase} onClick={() => { setQuery(""); setActiveView(phase); }} type="button">
           <span>{phase === "help" && <Icon name="help" />}{phaseLabels[phase]}<small>{phaseHints[phase]}</small></span>
           <strong>{phaseCounts[phase]}</strong>
         </button>)}
@@ -600,7 +604,7 @@ export function RetailPanel({ catalog, orders, pendingId, onAdvance, onConvertHe
       <div className="rt-workspace">
         <aside className="rt-list">
           <div className="rt-list-head">
-            <div className="rt-list-title"><div><h2>{activeView === "all" ? "Movimientos" : phaseLabels[activeView]}</h2><p>{visibleOrders.length} {activeView === "help" ? visibleOrders.length === 1 ? "solicitud" : "solicitudes" : visibleOrders.length === 1 ? "pedido" : "pedidos"}</p></div>{activeView === "new" ? <div className="rt-list-actions"><button className="rt-button is-paid" onClick={() => setAddingOrder(true)} type="button"><span aria-hidden="true">＋</span> Agregar pedido</button>{selected ? <button className="rt-button is-delete" disabled={pendingId === selected.id} onClick={() => onDelete(selected)} type="button"><Icon name="trash" /> Eliminar</button> : null}</div> : null}</div>
+            <div className="rt-list-title"><div><h2>{activeView === "all" ? "Movimientos" : phaseLabels[activeView]}</h2><p>{visibleOrders.length} {activeView === "help" ? visibleOrders.length === 1 ? "solicitud" : "solicitudes" : visibleOrders.length === 1 ? "pedido" : "pedidos"}</p></div><div className="rt-list-actions"><button className="rt-button is-paid" onClick={() => setAddingOrder(true)} type="button"><span aria-hidden="true">＋</span> Agregar pedido</button>{activeView === "new" && selected ? <button className="rt-button is-delete" disabled={pendingId === selected.id} onClick={() => onDelete(selected)} type="button"><Icon name="trash" /> Eliminar</button> : null}</div></div>
             {activeView !== "help" && <div aria-label="Filtrar por estado de pago" className="rt-segment" role="group">{(["all", "paid", "pending"] as PaymentFilter[]).map((filter) => <button aria-pressed={paymentFilter === filter} key={filter} onClick={() => setPaymentFilter(filter)} type="button">{paymentFilterLabels[filter]}<b>{paymentCounts[filter]}</b></button>)}</div>}
           </div>
           <div className="rt-cards">
