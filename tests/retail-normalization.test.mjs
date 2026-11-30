@@ -65,6 +65,20 @@ test("no divide una cantidad con coma decimal y descarta nombres de relleno", ()
   assert.equal(normalizeRetailCustomerName("Ana Pérez"), "Ana Pérez");
 });
 
+test("no confunde decimales con punto con la numeración de una lista", () => {
+  const items = normalizeRetailItems([], [
+    "1.5 libras de pulpa",
+    "0.5 libra de carne molida",
+    "1. 2 libras de costilla de res",
+  ].join("\n"), catalog);
+
+  assert.deepEqual(items.map(({ product_name, quantity }) => ({ product_name, quantity })), [
+    { product_name: "Pulpa", quantity: 0.75 },
+    { product_name: "Molida súper especial", quantity: 0.25 },
+    { product_name: "Costilla", quantity: 1 },
+  ]);
+});
+
 test("no convierte nombre, dirección, barrio, instrucciones ni pago en productos", () => {
   const extendedCatalog = [
     ...catalog,

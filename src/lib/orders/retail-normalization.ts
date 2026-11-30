@@ -270,7 +270,9 @@ export function normalizeRetailItems(
   // una coma seguida por la cantidad del siguiente renglón sí lo hace.
   const fallback: RetailInputItem[] = rawOrderText
     .split(/\r?\n|;+|(?<!\d),(?=\s*(?:[-*•]\s*)?\$?\s*\d)/)
-    .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())
+    // La numeración de lista exige un espacio después del punto o paréntesis.
+    // Sin esa condición, "1.5 libras" perdía "1." y terminaba como "5 libras".
+    .map((line) => line.replace(/^\s*(?:[-*•]\s*|\d+[.)]\s+)/, "").trim())
     .filter(Boolean)
     .map((rawText) => ({ rawText }));
   // rawOrderText es la fuente fiel: evita corrupciones del paso estructurado
