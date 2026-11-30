@@ -182,8 +182,26 @@ test("conserva completa la lista que antes perdió el chorizo", () => {
 
   assert.equal(items.length, 5);
   assert.deepEqual(items.map(({ product_name }) => product_name), [
-    "Carne blanda", "Chuleta", "Pechuga relajada", "Butifarra", "Chorizo",
+    "Carne blanda", "Chuleta", "Filete relajado", "Butifarra", "Chorizo",
   ]);
+});
+
+test("reconoce nombres y errores frecuentes del catálogo minorista actualizado", () => {
+  const updatedCatalog = [
+    ...catalog,
+    { id: "filete", name: "Filete relajado", catalogKey: "pollo:filete relajado", pricePerKg: 22_000 },
+    { id: "filete-pechuga", name: "Filete de pechuga", catalogKey: "pollo:filete de pechuga", pricePerKg: 22_000 },
+    { id: "hueso-pollo", name: "Hueso de pollo", catalogKey: "pollo:hueso de pollo", pricePerKg: 5_000 },
+    { id: "capon", name: "Capón", catalogKey: "res:capon", pricePerKg: 34_000 },
+    { id: "costilla-especial", name: "Costilla especial de res", catalogKey: "res:costilla especial", pricePerKg: 26_000 },
+  ];
+
+  assert.equal(matchRetailProduct("pechuga relajada", updatedCatalog)?.id, "filete");
+  assert.equal(matchRetailProduct("filete pechuga", updatedCatalog)?.id, "filete-pechuga");
+  assert.equal(matchRetailProduct("hueso pollo", updatedCatalog)?.id, "hueso-pollo");
+  assert.equal(matchRetailProduct("capo", updatedCatalog)?.id, "capon");
+  assert.equal(matchRetailProduct("costilla especial res", updatedCatalog)?.id, "costilla-especial");
+  assert.equal(matchRetailProduct("bitifafra", updatedCatalog)?.id, "butifarra");
 });
 
 test("usa molida súper especial por defecto y corriente solo si el cliente lo especifica", () => {
