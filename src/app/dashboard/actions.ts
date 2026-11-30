@@ -32,6 +32,21 @@ function isStandaloneHelpRequest(sourcePayload: unknown) {
   return Boolean(sourcePayload && typeof sourcePayload === "object" && (sourcePayload as Record<string, unknown>).helpWithoutOrder === true);
 }
 
+function manualRetailIdentityKey(name: string, phone: string) {
+  const normalizedName = name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  const phoneDigits = phone.replace(/\D/g, "");
+  return `manual-recipient:${normalizedName || "cliente"}|phone:${phoneDigits}`;
+}
+
+function sameManualRetailRecipient(left: string, right: string) {
+  return manualRetailIdentityKey(left, "") === manualRetailIdentityKey(right, "");
+}
+
 function pipelineStageFor(status: OrderStatus): OrderPipelineStage | undefined {
   if (["received", "quoted", "confirmed"].includes(status)) return "order_placed";
   if (["preparing", "ready"].includes(status)) return "preparing";
@@ -481,13 +496,28 @@ export async function createManualRetailOrder(input: ManualRetailOrderInput) {
       unit_price: 0,
     }));
 
-  const identityKey = customerIdentityKey("retail", { name: customerName, phone });
-  const { data: existingCustomer } = await supabase
+  const phoneIdentityKey = customerIdentityKey("retail", { name: customerName, phone });
+  const { data: phoneCustomer } = await supabase
     .from("customers")
-    .select("address,city")
+    .select("name,address,city")
     .eq("customer_type", "retail")
-    .eq("identity_key", identityKey)
+    .eq("identity_key", phoneIdentityKey)
     .maybeSingle();
+  // Un mismo contacto de WhatsApp puede enviar pedidos para varios
+  // destinatarios. Si el teléfono ya pertenece a otro nombre, conservamos un
+  // cliente separado en vez de renombrar todos sus pedidos anteriores.
+  const identityKey = phoneCustomer && !sameManualRetailRecipient(phoneCustomer.name, customerName)
+    ? manualRetailIdentityKey(customerName, phone || phoneDigits)
+    : phoneIdentityKey;
+  const { data: namedCustomer } = identityKey === phoneIdentityKey
+    ? { data: phoneCustomer }
+    : await supabase
+      .from("customers")
+      .select("address,city")
+      .eq("customer_type", "retail")
+      .eq("identity_key", identityKey)
+      .maybeSingle();
+  const existingCustomer = namedCustomer;
   const { data: customer, error: customerError } = await supabase.from("customers").upsert({
     customer_type: "retail",
     identity_key: identityKey,
@@ -914,6 +944,18 @@ export async function updateOrderDetails(
     return { ok: false, message: "No se encontró el pedido para editar." };
   }
 
+  const { data: currentCustomer, error: customerLookupError } = await supabase
+    .from("customers")
+    .select("identity_key")
+    .eq("id", Number(order.customer_id))
+    .single();
+  if (customerLookupError || !currentCustomer) {
+    return { ok: false, message: "No se encontró el cliente del pedido." };
+  }
+  const nextRetailIdentityKey = currentCustomer.identity_key?.startsWith("manual-recipient:")
+    ? manualRetailIdentityKey(customer, phone)
+    : customerIdentityKey("retail", { name: customer, phone });
+
   const { data: existingItems, error: itemsLookupError } = await supabase
     .from("order_items")
     .select("id,product_id,product_name")
@@ -935,7 +977,7 @@ export async function updateOrderDetails(
         name: customer,
         phone,
         address,
-        ...(order.customer_type === "retail" ? { identity_key: customerIdentityKey("retail", { name: customer, phone }) } : {}),
+        ...(order.customer_type === "retail" ? { identity_key: nextRetailIdentityKey } : {}),
       })
       .eq("id", Number(order.customer_id)),
     supabase
