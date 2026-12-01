@@ -38,3 +38,8 @@ test("el alta minorista ofrece un campo telefónico compatible con teclado y aut
   assert.match(panel, /placeholder="Ej\. 300 123 4567" required type="tel" value=\{draft\.phone\}/);
   assert.match(actions, /Ingresa un teléfono válido de 7 a 15 dígitos\./);
 });
+
+test("el alta minorista no duplica un contacto de Órbita asignado a otro destinatario", () => {
+  assert.match(actions, /const canAssignHighLevelContact = !highLevelContactOwner \|\| highLevelContactOwner\.identity_key === identityKey/);
+  assert.match(actions, /highLevelContactId && canAssignHighLevelContact \? \{ ghl_contact_id: highLevelContactId \} : \{\}/);
+});

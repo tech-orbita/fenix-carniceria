@@ -502,12 +502,23 @@ export async function createManualRetailOrder(input: ManualRetailOrderInput) {
     }));
 
   const phoneIdentityKey = customerIdentityKey("retail", { name: customerName, phone });
-  const { data: phoneCustomer } = await supabase
-    .from("customers")
-    .select("name,address,city")
-    .eq("customer_type", "retail")
-    .eq("identity_key", phoneIdentityKey)
-    .maybeSingle();
+  const highLevelContactId = highLevelLookup.ok ? highLevelLookup.context?.contactId : undefined;
+  const [{ data: phoneCustomer }, { data: highLevelContactOwner, error: contactOwnerError }] = await Promise.all([
+    supabase
+      .from("customers")
+      .select("name,address,city")
+      .eq("customer_type", "retail")
+      .eq("identity_key", phoneIdentityKey)
+      .maybeSingle(),
+    highLevelContactId
+      ? supabase
+        .from("customers")
+        .select("identity_key")
+        .eq("ghl_contact_id", highLevelContactId)
+        .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+  if (contactOwnerError) return { ok: false as const, message: "No se pudo verificar el contacto de Órbita." };
   // Un mismo contacto de WhatsApp puede enviar pedidos para varios
   // destinatarios. Si el teléfono ya pertenece a otro nombre, conservamos un
   // cliente separado en vez de renombrar todos sus pedidos anteriores.
@@ -523,6 +534,10 @@ export async function createManualRetailOrder(input: ManualRetailOrderInput) {
       .eq("identity_key", identityKey)
       .maybeSingle();
   const existingCustomer = namedCustomer;
+  // Un contacto de Órbita es único, aunque una misma conversación pueda pedir
+  // para varios destinatarios. El contexto queda guardado en el pedido, pero el
+  // identificador solo se asigna al cliente que ya lo posee o cuando está libre.
+  const canAssignHighLevelContact = !highLevelContactOwner || highLevelContactOwner.identity_key === identityKey;
   const { data: customer, error: customerError } = await supabase.from("customers").upsert({
     customer_type: "retail",
     identity_key: identityKey,
@@ -530,9 +545,12 @@ export async function createManualRetailOrder(input: ManualRetailOrderInput) {
     phone,
     address: address ?? existingCustomer?.address ?? null,
     city: existingCustomer?.city || "Barranquilla",
-    ...(highLevelLookup.ok && highLevelLookup.context?.contactId ? { ghl_contact_id: highLevelLookup.context.contactId } : {}),
+    ...(highLevelContactId && canAssignHighLevelContact ? { ghl_contact_id: highLevelContactId } : {}),
   }, { onConflict: "customer_type,identity_key" }).select("id").single();
-  if (customerError || !customer) return { ok: false as const, message: "No se pudo guardar el cliente." };
+  if (customerError || !customer) {
+    console.error("[manual-retail-order] No se pudo guardar el cliente", { code: customerError?.code, message: customerError?.message });
+    return { ok: false as const, message: "No se pudo guardar el cliente." };
+  }
 
   const subtotal = items.reduce((sum, item) => sum + (item.actual_quantity ?? item.quantity) * item.unit_price, 0);
   const unmatched = items.filter((item) => !item.product_id || item.unit_price <= 0).length;
