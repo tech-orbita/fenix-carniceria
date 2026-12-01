@@ -925,7 +925,10 @@ export function OrdersPanel({ formAlertsError, formSubmissionAlerts = [], hasMor
   const [pendingId, setPendingId] = useState<string>();
   const [notice, setNotice] = useState<string | undefined>(loadError);
   const wholesale = orders.filter((order) => order.customerType === "wholesale");
-  const retail = orders.filter((order) => order.customerType === "retail");
+  // Los mayoristas conservan sus eliminados para la vista de papelera. Minoristas
+  // no tiene esa vista, así que no debe reinsertarlos cuando router.refresh()
+  // sincroniza de nuevo los pedidos devueltos por el servidor.
+  const retail = orders.filter((order) => order.customerType === "retail" && !order.deletedAt);
   const today = bogotaDay.format(new Date());
   const wholesaleTodayCount = wholesale.filter((order) => (
     serviceDay(order) === today && !isHelpWithoutOrder(order) && !isClosed(order)
@@ -1019,7 +1022,7 @@ export function OrdersPanel({ formAlertsError, formSubmissionAlerts = [], hasMor
   };
 
   const removeRetailOrder = async (order: Order) => {
-    if (!window.confirm(`¿Eliminar definitivamente el pedido ${order.orderNumber} de ${order.customer}? Esta acción no se puede deshacer.`)) return;
+    if (!window.confirm(`¿Desea eliminar el pedido ${order.orderNumber} de ${order.customer}?`)) return;
     setPendingId(order.id); setNotice(undefined);
     const result = await deleteRetailOrder(order.id);
     if (!result.ok) { setNotice(result.message); setPendingId(undefined); return; }

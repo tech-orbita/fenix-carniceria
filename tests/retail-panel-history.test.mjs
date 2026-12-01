@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const panel = readFileSync(new URL("../src/app/dashboard/retail-panel.tsx", import.meta.url), "utf8");
+const ordersPanel = readFileSync(new URL("../src/app/dashboard/orders-panel.tsx", import.meta.url), "utf8");
 const page = readFileSync(new URL("../src/app/dashboard/page.tsx", import.meta.url), "utf8");
 
 test("las fechas minoristas abren todos los movimientos del periodo", () => {
@@ -20,4 +21,13 @@ test("por cobrar muestra pedidos pendientes de cualquier etapa", () => {
 test("minoristas carga historial suficiente para consultar días anteriores", () => {
   assert.match(page, /viewer\.customerType === "wholesale" \? 1 : 10/);
   assert.match(page, /requestedRows = page \* dashboardPageSize/);
+});
+
+test("minoristas no vuelve a mostrar pedidos eliminados al refrescar", () => {
+  assert.match(ordersPanel, /const retail = orders\.filter\(\(order\) => order\.customerType === "retail" && !order\.deletedAt\)/);
+});
+
+test("minoristas confirma la eliminación sin describirla como definitiva", () => {
+  assert.match(ordersPanel, /¿Desea eliminar el pedido \$\{order\.orderNumber\} de \$\{order\.customer\}\?/);
+  assert.doesNotMatch(ordersPanel, /¿Eliminar definitivamente el pedido/);
 });
