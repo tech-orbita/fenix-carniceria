@@ -452,16 +452,21 @@ async function findManualOrderConversation(phone: string): Promise<HighLevelConv
 export async function createManualRetailOrder(input: ManualRetailOrderInput) {
   const viewer = await requireViewer();
   const customerName = input.customerName?.trim();
-  const phone = input.phone?.replace(/[^\d+]/g, "").trim();
-  const phoneDigits = phone?.replace(/\D/g, "") ?? "";
+  const submittedPhone = input.phone?.trim() ?? "";
+  const phoneDigits = submittedPhone.replace(/\D/g, "");
+  const phone = submittedPhone.startsWith("+") ? `+${phoneDigits}` : phoneDigits;
   const address = input.address?.trim() || null;
   const orderText = input.orderText?.trim();
   const notes = input.notes?.trim() || null;
   const fulfillment = input.fulfillment;
   const paymentMethod = input.paymentMethod || null;
 
+  if (phoneDigits.length < 7 || phoneDigits.length > 15) {
+    return { ok: false as const, message: "Ingresa un teléfono válido de 7 a 15 dígitos." };
+  }
+
   if (
-    !customerName || customerName.length > 160 || phoneDigits.length < 7 || phoneDigits.length > 15 ||
+    !customerName || customerName.length > 160 ||
     !["delivery", "pickup"].includes(fulfillment) || (fulfillment === "delivery" && !address) ||
     (address?.length ?? 0) > 500 || !orderText || orderText.length > 5_000 ||
     (notes?.length ?? 0) > 2_000 || (paymentMethod && !["cash", "transfer", "credit", "other"].includes(paymentMethod))

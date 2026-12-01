@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const panel = readFileSync(new URL("../src/app/dashboard/retail-panel.tsx", import.meta.url), "utf8");
 const ordersPanel = readFileSync(new URL("../src/app/dashboard/orders-panel.tsx", import.meta.url), "utf8");
 const page = readFileSync(new URL("../src/app/dashboard/page.tsx", import.meta.url), "utf8");
+const actions = readFileSync(new URL("../src/app/dashboard/actions.ts", import.meta.url), "utf8");
 
 test("las fechas minoristas abren todos los movimientos del periodo", () => {
   assert.match(panel, /type RetailView = OperationalPhase \| "all"/);
@@ -30,4 +31,10 @@ test("minoristas no vuelve a mostrar pedidos eliminados al refrescar", () => {
 test("minoristas confirma la eliminación sin describirla como definitiva", () => {
   assert.match(ordersPanel, /¿Desea eliminar el pedido \$\{order\.orderNumber\} de \$\{order\.customer\}\?/);
   assert.doesNotMatch(ordersPanel, /¿Eliminar definitivamente el pedido/);
+});
+
+test("el alta minorista ofrece un campo telefónico compatible con teclado y autocompletado", () => {
+  assert.match(panel, /<label>Teléfono<input autoComplete="tel" inputMode="tel" maxLength=\{24\} name="phone"/);
+  assert.match(panel, /placeholder="Ej\. 300 123 4567" required type="tel" value=\{draft\.phone\}/);
+  assert.match(actions, /Ingresa un teléfono válido de 7 a 15 dígitos\./);
 });
