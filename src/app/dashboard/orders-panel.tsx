@@ -972,6 +972,7 @@ export function OrdersPanel({ formAlertsError, formSubmissionAlerts = [], hasMor
       address: details.address,
       notes: details.notes || undefined,
       paymentMethod: details.paymentMethod || undefined,
+      deliveryFee: result.deliveryFee,
       items: savedItems,
     } : item));
     setNotice(`Los datos de ${order.orderNumber} fueron actualizados.`); setPendingId(undefined); router.refresh(); return true;

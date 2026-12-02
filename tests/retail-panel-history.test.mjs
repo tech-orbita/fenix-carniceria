@@ -43,3 +43,11 @@ test("el alta minorista no duplica un contacto de Órbita asignado a otro destin
   assert.match(actions, /const canAssignHighLevelContact = !highLevelContactOwner \|\| highLevelContactOwner\.identity_key === identityKey/);
   assert.match(actions, /highLevelContactId && canAssignHighLevelContact \? \{ ghl_contact_id: highLevelContactId \} : \{\}/);
 });
+
+test("todos los pedidos minoristas muestran domicilio como producto editable desde cero", () => {
+  assert.match(panel, /<label>Producto<input readOnly value="Domicilio"/);
+  assert.match(panel, /<label>Valor del domicilio<input inputMode="numeric"/);
+  assert.match(panel, /deliveryFee: parseRetailNumberInput\(deliveryFeeDraft, 0\)/);
+  assert.match(actions, /delivery_fee: details\.deliveryFee/);
+  assert.match(ordersPanel, /deliveryFee: result\.deliveryFee/);
+});

@@ -103,7 +103,7 @@ export function retailBillMessage(order: RetailBillOrder) {
     ...lines,
     "",
     `Subtotal: ${money.format(subtotal)}`,
-    ...(order.deliveryFee > 0 ? [`Domicilio: ${money.format(order.deliveryFee)}`] : []),
+    `Domicilio: ${money.format(order.deliveryFee)}`,
     ...(order.adjustments !== 0 ? [`Ajustes: ${money.format(order.adjustments)}`] : []),
     pendingValues ? "*Total pendiente de completar pesos y precios*" : `*Total a pagar: ${money.format(total)}*`,
     paymentMethodLine(order.paymentMethod),

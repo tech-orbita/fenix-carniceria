@@ -33,6 +33,7 @@ test("no cobra unidades sin peso real", () => {
   });
   assert.match(message, /2 und · peso pendiente/);
   assert.match(message, /Subtotal: \$\s?0/);
+  assert.match(message, /Domicilio: \$\s?0/);
 });
 
 test("avisa el despacho sin prometer una hora de entrega", () => {

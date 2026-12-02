@@ -909,6 +909,7 @@ type OrderDetailsInput = {
   address: string;
   notes: string;
   paymentMethod: "" | "cash" | "transfer" | "credit" | "other";
+  deliveryFee: number;
   items: Array<{
     id: string;
     productName: string;
@@ -941,6 +942,9 @@ export async function updateOrderDetails(
     !phone ||
     !address ||
     !details.items.length ||
+    !Number.isFinite(details.deliveryFee) ||
+    details.deliveryFee < 0 ||
+    details.deliveryFee > 999_999_999 ||
     (paymentMethod !== null && !["cash", "transfer", "credit", "other"].includes(paymentMethod)) ||
     normalizedItems.some((item) =>
       !(/^\d+$/.test(item.id) || /^new-\d+(?:-\d+)?$/.test(item.id)) ||
@@ -1010,6 +1014,7 @@ export async function updateOrderDetails(
         notes: notes || null,
         payment_method: paymentMethod,
         subtotal,
+        delivery_fee: details.deliveryFee,
       })
       .eq("id", Number(orderId)),
     removedIds.length
@@ -1061,6 +1066,7 @@ export async function updateOrderDetails(
   return {
     ok: true,
     message: "Pedido actualizado.",
+    deliveryFee: details.deliveryFee,
     items: savedItems.map((item) => ({
       id: String(item.id),
       productName: item.product_name,

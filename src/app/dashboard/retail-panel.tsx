@@ -16,6 +16,7 @@ import type { Order } from "./types";
 export type EditableOrderDetails = Pick<Order, "customer" | "phone" | "address"> & {
   notes: string;
   paymentMethod: "" | "cash" | "transfer" | "credit" | "other";
+  deliveryFee: number;
   items: Array<{
     id: string;
     productName: string;
@@ -262,7 +263,7 @@ function ThermalTicket({ order, logo }: { order: Order; logo: boolean }) {
       <div className="ticket-rule" />
       {order.items.map((item) => <div className="ticket-line" key={item.id}><strong>{item.notes || item.productName}</strong>{item.notes && <small><b>Producto:</b> {item.productName}</small>}{retailItemHasPendingPrice(item) ? <><span>{quantityFormat.format(itemQuantity(item))} {itemUnit(item)}</span><b>Precio pendiente</b></> : pendingWeight(item) ? <><span>{quantityFormat.format(item.quantity)} und · peso pendiente</span><b>Por pesar</b></> : <><span><b>Peso/cálculo:</b> {quantityFormat.format(itemQuantity(item))} {itemUnit(item)} × {money.format(item.unitPrice)}/{itemUnit(item)}</span><b>{money.format(retailLineSubtotal(item) ?? 0)}</b></>}{item.preparation && <small><b>Preparación:</b> {item.preparation}</small>}</div>)}
       <div className="ticket-rule" />
-      {order.deliveryFee > 0 && <div className="ticket-subtotal"><span>Domicilio</span><span>{money.format(order.deliveryFee)}</span></div>}
+      <div className="ticket-subtotal"><span>Domicilio</span><span>{money.format(order.deliveryFee)}</span></div>
       {order.adjustments !== 0 && <div className="ticket-subtotal"><span>Ajustes</span><span>{money.format(order.adjustments)}</span></div>}
       <div className="ticket-total"><span>TOTAL</span><strong>{isQuote(order) || hasPendingValues(order) ? "Pendiente" : money.format(retailTotal(order))}</strong></div>
       <p className="ticket-payment">Pago: {paymentMethodLabel(order)} · {isPaid(order) ? "PAGADO" : "PENDIENTE"}</p>
@@ -283,6 +284,7 @@ function EditOrderForm({ catalog, order, saving, onCancel, onSave }: { catalog: 
     paymentMethod: ["cash", "transfer", "credit", "other"].includes(order.paymentMethod ?? "")
       ? order.paymentMethod as EditableOrderDetails["paymentMethod"]
       : "",
+    deliveryFee: order.deliveryFee,
     items: order.items.map((item) => {
       const normalized = pendingWeight(item)
         ? { quantity: 0, unit: "kg" }
@@ -306,6 +308,7 @@ function EditOrderForm({ catalog, order, saving, onCancel, onSave }: { catalog: 
       unitPrice: formatRetailNumberInput(item.unitPrice),
     }]),
   ));
+  const [deliveryFeeDraft, setDeliveryFeeDraft] = useState(formatRetailNumberInput(initialDetails.deliveryFee));
   const updateItem = (index: number, values: Partial<EditableOrderDetails["items"][number]>) => {
     setDetails((current) => ({ ...current, items: current.items.map((item, itemIndex) => itemIndex === index ? { ...item, ...values } : item) }));
   };
@@ -334,6 +337,7 @@ function EditOrderForm({ catalog, order, saving, onCancel, onSave }: { catalog: 
     event.preventDefault();
     const parsedDetails = {
       ...details,
+      deliveryFee: parseRetailNumberInput(deliveryFeeDraft, 0),
       items: details.items.map((item) => ({
         ...item,
         quantity: parseRetailNumberInput(numberDrafts[item.id]?.quantity ?? ""),
@@ -355,6 +359,14 @@ function EditOrderForm({ catalog, order, saving, onCancel, onSave }: { catalog: 
       <fieldset className="rt-edit-items">
         <legend>Productos · ajusta el peso real y conserva el precio por kilo</legend>
         <datalist id="retail-catalog-products">{catalog.map((product) => <option key={product.id} value={product.name} />)}</datalist>
+        <div className="rt-edit-row">
+          <label>Producto<input readOnly value="Domicilio" /></label>
+          <label>Cantidad<input readOnly value="1" /></label>
+          <label>Unidad<input readOnly value="und" /></label>
+          <label>Valor del domicilio<input inputMode="numeric" onChange={(event) => setDeliveryFeeDraft(event.target.value)} pattern="[0-9]+" placeholder="0" type="text" value={deliveryFeeDraft} /></label>
+          <label>Preparación<input readOnly value="No aplica" /></label>
+          <div className="rt-edit-line-total"><span>Subtotal</span><strong>{money.format(parseRetailNumberInput(deliveryFeeDraft, 0))}</strong></div>
+        </div>
         {details.items.map((item, index) => {
           const quantityValue = numberDrafts[item.id]?.quantity ?? "";
           const priceValue = numberDrafts[item.id]?.unitPrice ?? "";
@@ -476,7 +488,12 @@ function OrderDetail({ catalog, order, pending, logo, today, onAdvance, onConver
             <td>{pendingWeight(item) ? <>{quantityFormat.format(item.quantity)} und<small>Peso pendiente</small></> : <>{quantityFormat.format(itemQuantity(item))} {itemUnit(item)}</>}</td>
             <td>{retailItemHasPendingPrice(item) ? <strong className="rt-pending-copy">Precio pendiente</strong> : <>{money.format(item.unitPrice)}<small>por {itemUnit(item)}</small></>}</td>
             <td>{retailItemHasPendingPrice(item) ? "Pendiente" : pendingWeight(item) ? "Por pesar" : money.format(retailLineSubtotal(item) ?? 0)}</td>
-          </tr>)}</tbody>
+          </tr>)}<tr>
+            <th scope="row">Domicilio</th>
+            <td>1 und</td>
+            <td>{money.format(order.deliveryFee)}<small>por und</small></td>
+            <td>{money.format(order.deliveryFee)}</td>
+          </tr></tbody>
         </table>}
         {noteSections.customerNotes && (helpRequest || (phase === "help" && noteSections.customerNotes.length > 240) ? <HelpNotes notes={noteSections.customerNotes} /> : <div className="rt-note"><strong>Observaciones del cliente</strong><p>{noteSections.customerNotes}</p></div>)}
         {!helpRequest && <section className="rt-totals">
@@ -486,7 +503,7 @@ function OrderDetail({ catalog, order, pending, logo, today, onAdvance, onConver
           </div>
           <dl>
             {order.items.length > 0 && <div><dt>Subtotal</dt><dd>{money.format(itemsSubtotal(order))}</dd></div>}
-            {order.deliveryFee > 0 && <div><dt>Domicilio</dt><dd>{money.format(order.deliveryFee)}</dd></div>}
+            <div><dt>Domicilio</dt><dd>{money.format(order.deliveryFee)}</dd></div>
             {order.adjustments !== 0 && <div><dt>Ajustes</dt><dd>{money.format(order.adjustments)}</dd></div>}
             <div className="rt-grand-total"><dt>Total</dt><dd>{isQuote(order) || pendingValues ? "Pendiente" : money.format(retailTotal(order))}</dd></div>
           </dl>
