@@ -5,12 +5,13 @@ import { useActionState, useState } from "react";
 
 import { signIn } from "./actions";
 
-export function LoginForm({ notice }: { notice?: string }) {
+export function LoginForm({ next, notice }: { next?: string; notice?: string }) {
   const [state, action, pending] = useActionState(signIn, {});
   const [showPassword, setShowPassword] = useState(false);
 
   return (
     <form action={action} className="auth-form">
+      <input name="next" type="hidden" value={next} />
       <label>
         <span>Correo</span>
         <input autoComplete="email" defaultValue={state.email} name="email" required type="email" />

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { updateSession } from "@/lib/supabase/proxy";
 import { hasSupabaseEnvironment } from "@/lib/supabase/config";
+import { safeReturnPath } from "@/lib/auth/return-path";
 
 // Comprobación optimista: sin sesión se va al login. Los permisos reales los validan
 // las páginas, las acciones del servidor y RLS en la base de datos.
@@ -24,7 +25,10 @@ export async function proxy(request: NextRequest) {
     || pathname.startsWith("/pedido-mayorista/");
 
   if ((authenticated && isLogin) || (!authenticated && !isPublicAuthRoute)) {
-    const redirect = NextResponse.redirect(new URL(authenticated ? "/" : "/login", request.url));
+    const destination = authenticated
+      ? safeReturnPath(request.nextUrl.searchParams.get("next"))
+      : `/login?next=${encodeURIComponent(`${pathname}${request.nextUrl.search}`)}`;
+    const redirect = NextResponse.redirect(new URL(destination, request.url));
     response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
     return redirect;
   }

@@ -8,6 +8,7 @@ export const metadata: Metadata = { title: "Ingresar | Fénix Carnes" };
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const params = await searchParams;
+  const next = typeof params.next === "string" ? params.next : undefined;
   const notice = params.password === "updated"
     ? "Tu contraseña fue actualizada. Ya puedes iniciar sesión."
     : undefined;
@@ -18,7 +19,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         <h1>Centro de pedidos</h1>
         <p>Ingresa con el usuario que te asignó el administrador.</p>
         {params.recovery === "invalid" && <p className="auth-error">El enlace no es válido o ya venció. Solicita uno nuevo.</p>}
-        <LoginForm notice={notice} />
+        <LoginForm next={next} notice={notice} />
       </section>
     </main>
   );
