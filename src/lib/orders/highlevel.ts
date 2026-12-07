@@ -45,22 +45,29 @@ export function mapHighLevelForm(value: unknown, form: WholesaleForm) {
     }
     return undefined;
   };
-  const getFileUrl = (...keys: string[]) => {
+  const getFileUrls = (...keys: string[]) => {
+    const urls: string[] = [];
     const direct = get(...keys);
-    if (direct) return direct;
+    if (direct) urls.push(direct);
     for (const key of keys) {
       const value = fields.get(normalize(key));
       if (Array.isArray(value)) {
-        const url = value.find((entry): entry is string => typeof entry === "string" && Boolean(entry.trim()));
-        if (url) return url.trim();
+        for (const entry of value) {
+          if (typeof entry === "string" && entry.trim()) urls.push(entry.trim());
+          if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+            const file = entry as Record<string, unknown>;
+            const url = file.url ?? file.fileUrl ?? file.file_url;
+            if (typeof url === "string" && url.trim()) urls.push(url.trim());
+          }
+        }
       }
       if (value && typeof value === "object" && !Array.isArray(value)) {
         const file = value as Record<string, unknown>;
         const url = file.url ?? file.fileUrl ?? file.file_url;
-        if (typeof url === "string" && url.trim()) return url.trim();
+        if (typeof url === "string" && url.trim()) urls.push(url.trim());
       }
     }
-    return undefined;
+    return [...new Set(urls)].slice(0, 10);
   };
   // Los formularios nuevos envían la persona y la empresa por separado. Se
   // conservan los alias anteriores para que los flujos históricos sigan
@@ -128,7 +135,8 @@ export function mapHighLevelForm(value: unknown, form: WholesaleForm) {
     items: parsedOrder.items,
     form_data: {
       form, order_text: text, tax_id: taxId,
-      payment_proof: getFileUrl("payment_proof", "Aqui puedes subir tu comprobante de Pago"),
+      payment_proof: getFileUrls("payment_proof", "Aqui puedes subir tu comprobante de Pago")[0],
+      payment_proofs: getFileUrls("payment_proof", "Aqui puedes subir tu comprobante de Pago"),
       contact_id: get("contactId", "contact_id", "contact.id"),
       location_id: get("locationId", "location_id", "location.id"),
       conversation_id: get("conversationId", "conversation_id", "conversation.id"),

@@ -9,6 +9,7 @@ import { customerIdentityKey } from "@/lib/orders/wholesale-routes";
 import { isDirectRetailOrderPhrase, isStandaloneRetailHelpPayload, normalizeRetailCustomerName, normalizeRetailItems, requiresRetailHelp } from "@/lib/orders/retail-normalization";
 import type { RetailCatalogProduct, RetailInputItem } from "@/lib/orders/retail-normalization";
 import { retailOrderDayStart } from "@/lib/orders/retail-order-window";
+import { normalizePaymentProofAttachments, persistPaymentProofAttachments } from "@/lib/orders/payment-proofs";
 
 type RetailAgentItem = RetailInputItem;
 
@@ -52,6 +53,8 @@ type RetailHelpPayload = {
   rawOrderText?: string;
   forceRegister?: boolean;
   errorCode?: string;
+  attachmentUrl?: string;
+  attachmentUrls?: Array<string | { url?: string; messageId?: string; mimeType?: string }>;
   customer?: { name?: string; phone?: string };
 };
 
@@ -373,6 +376,7 @@ export async function flagRetailHelpRequest(value: unknown) {
   const reason = String(body.reason ?? "El cliente requiere atención humana.").trim().slice(0, 2_000);
   const rawOrderText = String(body.rawOrderText ?? "").trim().slice(0, 10_000);
   const forceRegister = body.forceRegister === true;
+  const paymentProofs = normalizePaymentProofAttachments(body.attachmentUrls, body.attachmentUrl);
   if ((!phone && !contactId) || !reason) {
     return NextResponse.json({ error: "Phone or contactId and reason are required" }, { status: 422 });
   }
@@ -401,7 +405,10 @@ export async function flagRetailHelpRequest(value: unknown) {
       .eq("source_reference", sourceReference)
       .maybeSingle();
     if (duplicateError) return NextResponse.json({ error: "Could not verify duplicate retail help request" }, { status: 500 });
-    if (duplicate) return NextResponse.json({ ok: true, ...duplicate, adjusted: false, duplicate: true });
+    if (duplicate) {
+      const attachments = await persistPaymentProofAttachments(supabase, duplicate.id, paymentProofs);
+      return NextResponse.json({ ok: true, ...duplicate, adjusted: false, duplicate: true, attachments_saved: attachments.saved, attachment_errors: attachments.failed.length });
+    }
   }
 
   const requestedName = String(body.customer?.name ?? "Cliente WhatsApp").trim() || "Cliente WhatsApp";
@@ -435,6 +442,7 @@ export async function flagRetailHelpRequest(value: unknown) {
     attemptedOrderText: rawOrderText || null,
     forcedFallback: forceRegister,
     errorCode: String(body.errorCode ?? "").trim() || null,
+    attachmentUrls: paymentProofs.map((attachment) => attachment.url),
     helpWithoutOrder: true,
   };
   // La alerta vive en una fila independiente y sin productos. Un comprobante
@@ -451,6 +459,8 @@ export async function flagRetailHelpRequest(value: unknown) {
   }).select("id,order_number").single();
   if (result.error || !result.data) return NextResponse.json({ error: "Could not register help request" }, { status: 500 });
 
+  const attachments = await persistPaymentProofAttachments(supabase, result.data.id, paymentProofs);
+
   const highLevelContext = { contactId: body.contactId, locationId: body.locationId, conversationId: body.conversationId };
   const [pipeline, tag] = await Promise.all([
     syncRetailPipeline(highLevelContext, "help", `${customer.name} · ${result.data.order_number}`, 0),
@@ -462,6 +472,8 @@ export async function flagRetailHelpRequest(value: unknown) {
     order_number: result.data.order_number,
     adjusted: false,
     duplicate: false,
+    attachments_saved: attachments.saved,
+    attachment_errors: attachments.failed.length,
     pipeline_synced: pipeline.ok,
     pipeline_message: pipeline.ok ? undefined : pipeline.message,
     tag_synced: tag.ok,

@@ -397,7 +397,9 @@ function FormDetails({ order }: { order: Order }) {
   const form = order.formData;
   if (!form) return null;
   const maps = safeExternalUrl(form.maps_url);
-  const proof = safeExternalUrl(form.payment_proof);
+  const proofs = [...new Set([...(form.payment_proofs ?? []), form.payment_proof]
+    .map((value) => safeExternalUrl(value))
+    .filter((value): value is string => Boolean(value)))];
   return <div className="rt-note"><strong>Pedido del formulario · {form.form === "nuevo-mayorista" ? "Nuevo mayorista" : "Mayorista cliente"}</strong>
     <p style={{ whiteSpace: "pre-wrap" }}>{form.order_text}</p>
     <p>Pendiente de desglosar y cotizar los productos.</p>
@@ -405,7 +407,7 @@ function FormDetails({ order }: { order: Order }) {
     {form.billing && <p><b>Facturación:</b> {form.billing}</p>}
     {form.receiver_phone && <p><b>Teléfono de quien recibe:</b> {form.receiver_phone}</p>}
     {maps && <p><a href={maps} target="_blank" rel="noreferrer">Ver ubicación de Maps</a></p>}
-    {proof && <p><a href={proof} target="_blank" rel="noreferrer">Ver comprobante de pago</a> · Pendiente de verificar</p>}
+    {proofs.map((proof, index) => <p key={proof}><a href={proof} target="_blank" rel="noreferrer">Comprobante {index + 1}</a> · Pendiente de verificar</p>)}
   </div>;
 }
 
@@ -417,6 +419,9 @@ function OrderDetail({ catalog, order, pending, logo, today, onAdvance, onConver
   const paid = isPaid(order);
   const canBill = order.items.length > 0;
   const pendingValues = hasPendingValues(order);
+  const paymentProofs = [...new Set([...(order.helpAttachmentUrls ?? []), order.helpAttachmentUrl]
+    .map((value) => safeExternalUrl(value))
+    .filter((value): value is string => Boolean(value)))];
   const noteSections = orderNoteSections(order.notes ?? "");
   const scheduledDay = receivedDay(order);
   const copyBill = async () => {
@@ -477,6 +482,7 @@ function OrderDetail({ catalog, order, pending, logo, today, onAdvance, onConver
             </div>
           </div>
         </div>}
+        {paymentProofs.length > 0 && <div className="rt-note"><strong>Comprobantes recibidos</strong>{paymentProofs.map((proof, index) => <p key={proof}><a href={proof} target="_blank" rel="noreferrer">Abrir comprobante {index + 1}</a></p>)}</div>}
         {scheduledDay > today && <div className="rt-alert rt-delivery-alert" role="status"><Icon name="calendar" /><span>Entrega programada para <b>{scheduledDay === addDays(today, 1) ? "mañana" : formatDay(scheduledDay)}</b>.</span><button disabled={pending} onClick={() => onAdvance(order)} type="button">{pending ? "Guardando…" : "Adelantar a hoy"}</button></div>}
         {!helpRequest && pendingValues && <div className="rt-price-warning" role="status"><strong>Pedido pendiente de completar</strong><span>Hay pesos o precios pendientes. Puedes continuar con cualquier acción y completar estos datos cuando corresponda.</span></div>}
         {!helpRequest && noteSections.pendingData && <div className="rt-alert rt-data-alert" role="status"><Icon name="help" /><span><b>Datos del domicilio pendientes:</b> {noteSections.pendingData}. Este aviso no es una observación del cliente.</span></div>}

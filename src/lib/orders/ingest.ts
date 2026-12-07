@@ -39,7 +39,7 @@ type IngestBody = {
   delivery_notes?: string;
   payment_method?: "cash" | "transfer" | "credit" | "other";
   notes?: string;
-  form_data?: { form: string; order_text: string; tax_id?: string; billing?: string; maps_url?: string; receiver_phone?: string; payment_proof?: string; contact_id?: string; location_id?: string; conversation_id?: string; conversation_url?: string; original_payload: Record<string, unknown> };
+  form_data?: { form: string; order_text: string; tax_id?: string; billing?: string; maps_url?: string; receiver_phone?: string; payment_proof?: string; payment_proofs?: string[]; contact_id?: string; location_id?: string; conversation_id?: string; conversation_url?: string; original_payload: Record<string, unknown> };
   items: IngestItem[];
 };
 

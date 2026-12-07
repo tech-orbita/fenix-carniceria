@@ -17,6 +17,21 @@ function cleanAddress(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim().replace(/,\s*$/, "") : undefined;
 }
 
+function externalUrlList(value: unknown) {
+  let candidate = value;
+  if (typeof candidate === "string" && candidate.trim().startsWith("[")) {
+    try { candidate = JSON.parse(candidate); } catch { /* Se conserva como valor singular. */ }
+  }
+  const values = Array.isArray(candidate) ? candidate : [candidate];
+  return [...new Set(values.flatMap((entry) => {
+    if (typeof entry === "string" && entry.trim()) return [entry.trim()];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+    const record = entry as Record<string, unknown>;
+    const url = record.url ?? record.fileUrl ?? record.file_url;
+    return typeof url === "string" && url.trim() ? [url.trim()] : [];
+  }))];
+}
+
 const dashboardPageSize = 100;
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ demo?: string; page?: string; routes?: string | string[] }> }) {
   const { demo, page: rawPage, routes: rawRoutes } = await searchParams;
@@ -87,6 +102,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       form_maps_url:source_payload->form_data->>maps_url,
       form_receiver_phone:source_payload->form_data->>receiver_phone,
       form_payment_proof:source_payload->form_data->>payment_proof,
+      form_payment_proofs:source_payload->form_data->payment_proofs,
       form_contact_id:source_payload->form_data->>contact_id,
       form_location_id:source_payload->form_data->>location_id,
       form_conversation_id:source_payload->form_data->>conversation_id,
@@ -97,6 +113,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       payload_conversation_url:source_payload->>conversationUrl,
       help_without_order:source_payload->>helpWithoutOrder,
       help_attachment_url:source_payload->>attachmentUrl,
+      help_attachment_urls:source_payload->attachmentUrls,
       test_submission:source_payload->>test_submission,
       test_customer_name:source_payload->test_customer->>name,
       test_business_name:source_payload->test_customer->>business_name,
@@ -169,10 +186,20 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         const items = storedItems;
         const storedAddress = cleanAddress(row.delivery_address) ?? cleanAddress(customer?.address);
         const canSeeOrderPayments = row.customer_type === "retail" || canSeeWholesaleWallet;
-        const paymentAttachment = (row.order_attachments ?? []).find((attachment) => attachment.kind === "payment_proof");
-        const paymentAttachmentUrl = paymentAttachment
-          ? `${resolveSiteUrl({ configured: process.env.NEXT_PUBLIC_SITE_URL, vercelProductionHost: process.env.VERCEL_PROJECT_PRODUCTION_URL })}/api/order-attachments/${paymentAttachment.id}`
-          : undefined;
+        const siteUrl = resolveSiteUrl({ configured: process.env.NEXT_PUBLIC_SITE_URL, vercelProductionHost: process.env.VERCEL_PROJECT_PRODUCTION_URL });
+        const paymentAttachmentUrls = (row.order_attachments ?? [])
+          .filter((attachment) => attachment.kind === "payment_proof")
+          .map((attachment) => `${siteUrl}/api/order-attachments/${attachment.id}`);
+        const formPaymentProofs = [...new Set([
+          ...paymentAttachmentUrls,
+          ...externalUrlList(row.form_payment_proofs),
+          ...externalUrlList(row.form_payment_proof),
+        ])];
+        const helpAttachmentUrls = [...new Set([
+          ...paymentAttachmentUrls,
+          ...externalUrlList(row.help_attachment_urls),
+          ...externalUrlList(row.help_attachment_url),
+        ])];
         const isTest = row.test_submission === "true";
         const safeFormData = row.source === "form" ? {
           form: row.form_name ?? "Pedido mayorista",
@@ -180,7 +207,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           billing: row.form_billing ?? undefined,
           maps_url: row.form_maps_url ?? undefined,
           receiver_phone: row.form_receiver_phone ?? undefined,
-          payment_proof: canSeeOrderPayments ? paymentAttachmentUrl ?? row.form_payment_proof ?? undefined : undefined,
+          payment_proof: canSeeOrderPayments ? formPaymentProofs[0] : undefined,
+          payment_proofs: canSeeOrderPayments ? formPaymentProofs : undefined,
           contact_id: row.form_contact_id ?? undefined,
           location_id: row.form_location_id ?? undefined,
           conversation_id: row.form_conversation_id ?? undefined,
@@ -217,7 +245,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             conversationUrl: row.form_conversation_url ?? row.payload_conversation_url ?? undefined,
           },
           helpRequest: row.help_without_order === "true",
-          helpAttachmentUrl: canSeeOrderPayments ? row.help_attachment_url ?? undefined : undefined,
+          helpAttachmentUrl: canSeeOrderPayments ? helpAttachmentUrls[0] : undefined,
+          helpAttachmentUrls: canSeeOrderPayments ? helpAttachmentUrls : undefined,
           isTest,
           notes: row.notes ?? undefined,
           deletedAt: row.deleted_at ?? undefined,
