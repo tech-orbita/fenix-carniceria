@@ -8,6 +8,8 @@ import type { OrderPipelineStage } from "@/lib/orders/highlevel-pipeline";
 import { customerIdentityKey } from "@/lib/orders/wholesale-routes";
 import { isDirectRetailOrderPhrase, isStandaloneRetailHelpPayload, normalizeRetailCustomerName, normalizeRetailItems, requiresRetailHelp } from "@/lib/orders/retail-normalization";
 import type { RetailCatalogProduct, RetailInputItem } from "@/lib/orders/retail-normalization";
+import { mergeRetailOrderText, resolveRetailOrderAction } from "@/lib/orders/retail-order-action";
+import type { RetailOrderAction } from "@/lib/orders/retail-order-action";
 import { retailOrderDayStart } from "@/lib/orders/retail-order-window";
 import { normalizePaymentProofAttachments, persistPaymentProofAttachments } from "@/lib/orders/payment-proofs";
 
@@ -27,7 +29,7 @@ type RetailAgentPayload = {
   contextUntil?: string;
   sourceEventId?: string;
   confidence?: number;
-  orderAction?: "new" | "update";
+  orderAction?: RetailOrderAction;
   rawOrderText?: string;
   notes?: string;
   customer?: {
@@ -200,12 +202,8 @@ export async function upsertRetailOrder(value: unknown) {
   const body = value as RetailAgentPayload;
   const phone = cleanPhone(body.customer?.phone);
   const contactId = String(body.contactId ?? "").trim();
-  const items = normalizeRetailItems(
-    Array.isArray(body.items) ? body.items : [],
-    String(body.rawOrderText ?? ""),
-    await loadRetailCatalog(),
-  );
-  if ((!phone && !contactId) || !items.length || !String(body.rawOrderText ?? "").trim()) {
+  const incomingOrderText = String(body.rawOrderText ?? "").trim();
+  if ((!phone && !contactId) || !incomingOrderText) {
     return NextResponse.json({ error: "Phone or contactId, order text and at least one item are required" }, { status: 422 });
   }
 
@@ -239,12 +237,31 @@ export async function upsertRetailOrder(value: unknown) {
     .single();
   if (customerError || !customer) return NextResponse.json({ error: "Could not save customer" }, { status: 500 });
 
-  // "new" siempre crea otro pedido. "update" solo puede tocar un pedido creado
-  // en la fecha calendario vigente de Bogotá. El día de entrega se organiza aparte.
-  const openOrder = body.orderAction === "new" ? null : await findCurrentOrder(customer.id);
+  const candidateOrder = body.orderAction === "new" ? null : await findCurrentOrder(customer.id);
+  const candidatePayload = candidateOrder?.source_payload && typeof candidateOrder.source_payload === "object"
+    ? candidateOrder.source_payload as Record<string, unknown>
+    : {};
+  const effectiveAction = resolveRetailOrderAction({
+    requested: body.orderAction,
+    hasOpenOrder: Boolean(candidateOrder),
+    currentText: String(candidatePayload.rawOrderText ?? ""),
+    incomingText: incomingOrderText,
+  });
+  const openOrder = effectiveAction === "new" ? null : candidateOrder;
   const previousPayload = openOrder?.source_payload && typeof openOrder.source_payload === "object"
     ? openOrder.source_payload as Record<string, unknown>
     : {};
+  const effectiveOrderText = effectiveAction === "append"
+    ? mergeRetailOrderText(String(previousPayload.rawOrderText ?? ""), incomingOrderText)
+    : incomingOrderText;
+  const items = normalizeRetailItems(
+    Array.isArray(body.items) ? body.items : [],
+    effectiveOrderText,
+    await loadRetailCatalog(),
+  );
+  if (!items.length) {
+    return NextResponse.json({ error: "Order text does not contain any usable item" }, { status: 422 });
+  }
   const sourcePayload = {
     ...previousPayload,
     source: "agent",
@@ -252,9 +269,9 @@ export async function upsertRetailOrder(value: unknown) {
     contactId: body.contactId ?? null,
     conversationId: body.conversationId ?? null,
     contextUntil: body.contextUntil ?? null,
-    rawOrderText: String(body.rawOrderText).trim(),
+    rawOrderText: effectiveOrderText,
     sourceEventId: body.sourceEventId ?? null,
-    orderAction: body.orderAction ?? null,
+    orderAction: effectiveAction,
     orderWindowStart: retailOrderDayStart(),
   };
   // Las piezas conservan la cantidad solicitada, pero no se cobran como si
