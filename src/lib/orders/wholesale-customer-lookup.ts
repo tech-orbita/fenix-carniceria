@@ -5,6 +5,7 @@ export type WholesaleLookupCustomer = {
   name: string;
   business_name: string | null;
   phone: string | null;
+  phone_aliases?: string[];
 };
 
 export type WholesaleBusinessOption = {
@@ -16,7 +17,8 @@ export function wholesaleBusinessesForPhone(customers: WholesaleLookupCustomer[]
   const normalizedPhone = normalizedWholesalePhone(phone);
   if (!normalizedPhone) return [];
   return customers
-    .filter((customer) => normalizedWholesalePhone(customer.phone) === normalizedPhone)
+    .filter((customer) => [customer.phone, ...(customer.phone_aliases ?? [])]
+      .some((candidate) => normalizedWholesalePhone(candidate) === normalizedPhone))
     .map((customer) => ({ customerId: customer.id, businessName: customer.business_name || customer.name }))
     .sort((left, right) => left.businessName.localeCompare(right.businessName, "es"));
 }

@@ -92,16 +92,26 @@ export async function POST(request: NextRequest) {
   }
   if (submissionError || !submission) return NextResponse.json({ error: "No pudimos registrar la recepción del formulario." }, { status: 500 });
 
-  const { data: candidates, error: customerError } = await supabase.from("customers")
+  const { data: aliases, error: aliasError } = await supabase.from("wholesale_customer_phone_aliases")
+    .select("customer_id,phone")
+    .eq("normalized_phone", normalizedPhone);
+  const candidateIds = [...new Set((aliases ?? []).map((alias) => alias.customer_id))];
+  const { data: candidates, error: customerError } = candidateIds.length
+    ? await supabase.from("customers")
     .select("id,name,business_name,phone,tax_id,address,route_id,ghl_contact_id")
     .eq("customer_type", "wholesale")
     .eq("is_active", true)
-    .not("wholesale_registered_at", "is", null);
-  if (customerError) {
+    .not("wholesale_registered_at", "is", null)
+    .in("id", candidateIds)
+    : { data: [], error: null };
+  if (aliasError || customerError) {
     await supabase.from("form_submissions").update({ status: "failed", error_message: "No se pudo consultar el registro de clientes.", completed_at: new Date().toISOString() }).eq("id", submission.id);
     return NextResponse.json({ error: "No pudimos verificar tu registro. Intenta nuevamente." }, { status: 500 });
   }
-  const customer = selectedWholesaleCustomer(candidates ?? [], {
+  const customer = selectedWholesaleCustomer((candidates ?? []).map((candidate) => ({
+    ...candidate,
+    phone_aliases: (aliases ?? []).filter((alias) => alias.customer_id === candidate.id).map((alias) => alias.phone),
+  })), {
     phone: orderInput.phone,
     customerId: orderInput.customerId,
     businessName: orderInput.businessName,

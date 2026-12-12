@@ -41,14 +41,25 @@ export async function POST(request: NextRequest) {
   if ((count ?? 0) >= 30) return NextResponse.json({ error: "Demasiados intentos. Espera 15 minutos." }, { status: 429 });
   await supabase.from("wholesale_portal_access_attempts").insert({ client_fingerprint: fingerprint, succeeded: false });
 
+  const { data: aliases, error: aliasError } = await supabase.from("wholesale_customer_phone_aliases")
+    .select("customer_id,phone")
+    .eq("normalized_phone", normalizedPhone);
+  if (aliasError) return NextResponse.json({ error: "No pudimos consultar los establecimientos." }, { status: 500 });
+  const customerIds = [...new Set((aliases ?? []).map((alias) => alias.customer_id))];
+  if (!customerIds.length) return NextResponse.json({ businesses: [], registrationRequired: true });
+
   const { data: customers, error } = await supabase.from("customers")
     .select("id,name,business_name,phone")
     .eq("customer_type", "wholesale")
     .eq("is_active", true)
-    .not("wholesale_registered_at", "is", null);
+    .not("wholesale_registered_at", "is", null)
+    .in("id", customerIds);
   if (error) return NextResponse.json({ error: "No pudimos consultar los establecimientos." }, { status: 500 });
 
-  const businesses = wholesaleBusinessesForPhone(customers ?? [], phone);
+  const businesses = wholesaleBusinessesForPhone((customers ?? []).map((customer) => ({
+    ...customer,
+    phone_aliases: (aliases ?? []).filter((alias) => alias.customer_id === customer.id).map((alias) => alias.phone),
+  })), phone);
   await supabase.from("wholesale_portal_access_attempts").update({ succeeded: true }).eq("client_fingerprint", fingerprint).eq("succeeded", false);
   return NextResponse.json({ businesses, registrationRequired: businesses.length === 0 });
 }
