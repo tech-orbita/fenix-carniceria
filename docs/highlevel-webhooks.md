@@ -1,6 +1,11 @@
-# Webhooks de HighLevel
+# Webhooks heredados de HighLevel
 
-Implementación desplegada desde `main`. Las rutas públicas están disponibles en producción.
+Los formularios oficiales son ahora los del sistema:
+
+- Pedidos: https://fenix-carniceria.vercel.app/pedido-mayorista
+- Registro: https://fenix-carniceria.vercel.app/registro-mayorista
+
+Los endpoints siguientes se mantienen únicamente para no perder envíos desde automatizaciones antiguas mientras se sustituyen sus enlaces. No deben usarse en integraciones nuevas ni compartirse como formularios oficiales.
 
 - Formulario Mayorista Cliente: POST https://fenix-carniceria.vercel.app/api/webhooks/highlevel/mayorista-cliente
 - Formulario Nuevo Mayorista: POST https://fenix-carniceria.vercel.app/api/webhooks/highlevel/nuevo-mayorista
@@ -22,7 +27,7 @@ Cada workflow debe enviar únicamente los campos activos de su formulario. Puede
 | `tax_id` | Nit | — |
 | `address` | Ingrese la Dirección de Entrega | — |
 
-Además, ambos workflows pueden enviar `submission_id`, `contactId`, `locationId`, `conversationId` y `conversationUrl` como metadatos técnicos. No usar `fulfillment_type`, `maps_url`, `zone`, `billing` ni `receiver_phone`: esos campos ya no forman parte de los formularios activos. Todos los pedidos de estos formularios se registran como domicilio.
+Además, ambos workflows heredados pueden enviar `submission_id`, `contactId`, `locationId`, `conversationId` y `conversationUrl` como metadatos técnicos. No usar `fulfillment_type`, `maps_url`, `zone`, `billing` ni `receiver_phone`: esos campos no forman parte de la compatibilidad vigente. Todos los pedidos de estos formularios se registran como domicilio.
 
 El parser también acepta el payload nativo anidado de HighLevel (`contact.id`, `location.id`,
 `conversation.id` y arreglos de `customData`/`customFields`). Aun así, el workflow debe enviar los
@@ -36,7 +41,7 @@ No usar el ID de contacto como submission_id: el mismo contacto puede hacer vari
 
 El texto libre queda íntegro en el detalle y la comanda, sin inventar productos, pesos o precios. Cada fragmento que no coincida con el catálogo se guarda en Comodín en vez de descartarse. La ruta no se toma del formulario: se asigna manualmente en la planilla y queda guardada para pedidos futuros del establecimiento. El comprobante se muestra como enlace y no acredita el pago. La app no descarga archivos externos. El original del webhook se conserva en `orders.source_payload.form_data.original_payload`.
 
-El panel mayorista permite crear pedidos manuales sin teléfono. Es el canal recomendado cuando el equipo de Fénix está transcribiendo los pedidos; el formulario queda como canal alternativo para pedidos enviados desde HighLevel.
+El formulario oficial `/pedido-mayorista` es el canal para los pedidos enviados directamente por clientes. El panel permite crear pedidos manuales sin teléfono cuando el equipo de Fénix necesita transcribir una solicitud. Los formularios de HighLevel no deben seguir compartiéndose.
 
 Verificación local: node --test --test-isolation=none tests/highlevel.test.mjs; npm run lint; npm run build.
 

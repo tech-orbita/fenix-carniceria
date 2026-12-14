@@ -68,10 +68,21 @@ npm run lint
 npm run build
 ```
 
-## Formularios mayoristas de HighLevel
+## Formularios mayoristas oficiales
+
+Desde diciembre de 2026 los clientes mayoristas usan exclusivamente los formularios públicos del sistema:
+
+- Pedidos de clientes registrados: `https://fenix-carniceria.vercel.app/pedido-mayorista`
+- Registro o actualización de un negocio: `https://fenix-carniceria.vercel.app/registro-mayorista`
+
+El formulario de pedidos identifica los establecimientos autorizados por teléfono, permite elegir cuando una persona atiende varios negocios y envía el pedido directamente al panel. Si el número no está registrado, dirige al formulario de registro; al terminar el registro, el cliente puede continuar inmediatamente al formulario de pedidos.
+
+Las rutas antiguas de HighLevel se conservan únicamente como compatibilidad durante la transición. No deben compartirse con clientes ni usarse para configurar flujos nuevos.
+
+## Compatibilidad con formularios antiguos de HighLevel
 
 Las rutas `/api/webhooks/highlevel/mayorista-cliente` y
-`/api/webhooks/highlevel/nuevo-mayorista` reciben pedidos de los dos formularios.
+`/api/webhooks/highlevel/nuevo-mayorista` todavía reciben pedidos de los dos formularios heredados.
 Requieren `Authorization: Bearer <ORDERS_INGEST_SECRET>`.
 Consulta [la configuración y el mapeo de campos](docs/highlevel-webhooks.md).
 Antes de activar los agentes, completa el [checklist de lanzamiento en GoHighLevel](docs/ghl-launch-checklist.md).

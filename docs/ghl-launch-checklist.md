@@ -30,7 +30,15 @@ Fuente funcional: capacitación de Fénix J.A. del 29 de octubre de 2026. Ventan
 
 ## 3. Formularios mayoristas
 
-- [ ] Mantener dos formularios: `Nuevo Mayorista` para el registro inicial y `Mayorista Cliente` para pedidos posteriores.
+- [x] Usar como formulario definitivo de pedidos `https://fenix-carniceria.vercel.app/pedido-mayorista`.
+- [x] Usar para registro o actualización `https://fenix-carniceria.vercel.app/registro-mayorista`.
+- [x] Retirar el modo y el endpoint de pruebas; todo envío del formulario de pedidos es real.
+- [ ] Reemplazar en el agente, respuestas rápidas, workflows y mensajes de WhatsApp cualquier enlace anterior por las dos URLs oficiales.
+- [ ] Dejar de compartir los formularios `Nuevo Mayorista` y `Mayorista Cliente` de HighLevel; sus webhooks quedan solo como compatibilidad temporal.
+- [x] Identificar por teléfono los establecimientos registrados y permitir elegir cuando una persona hace pedidos para varios negocios.
+
+### Compatibilidad temporal de HighLevel
+
 - [ ] En `Nuevo Mayorista`, exigir negocio, NIT, teléfono, nombre, dirección y texto del pedido; dejar observaciones y comprobante como opcionales.
 - [ ] En `Cliente Mayorista`, enviar únicamente establecimiento, teléfono, texto del pedido, observaciones y comprobante.
 - [ ] En pedidos posteriores, identificar la ficha por establecimiento y reutilizar sus datos registrados sin sobrescribirlos.
@@ -61,8 +69,8 @@ Fuente funcional: capacitación de Fénix J.A. del 29 de octubre de 2026. Ventan
 
 ## 6. Prueba de aceptación antes de activar
 
-- [ ] Enviar un registro real de `Nuevo Mayorista` y comprobar contacto, etiqueta, oportunidad y pedido en el panel.
-- [ ] Enviar un pedido de `Mayorista Cliente` con cantidades normales y otro con un producto sin cantidad.
+- [ ] Enviar un registro real desde `/registro-mayorista` y comprobar cliente, etiqueta y estado de sincronización.
+- [ ] Enviar desde `/pedido-mayorista` un pedido con cantidades normales y otro con un producto sin cantidad.
 - [ ] Verificar que el pedido sin cantidad muestre `0`, que pueda editarse y que la unidad de pata de res sea `und`.
 - [ ] Confirmar que los pedidos recibidos hasta las 5:00 a. m. queden en el despacho del mismo día y los posteriores pasen al siguiente día operativo.
 - [ ] Probar un pedido minorista completo, pago, impresión térmica y cambio a despachado.

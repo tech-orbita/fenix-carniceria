@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 type Status = { kind: "idle" | "loading" | "success" | "error"; message?: string };
@@ -48,7 +49,8 @@ export function RegistrationForm() {
         <span aria-hidden="true">✓</span>
         <h2>¡Listo! Ya recibimos tus datos</h2>
         <p>{status.message}</p>
-        <p className="registration-success-note">El equipo de Fénix podrá encontrarte en el sistema con el teléfono y correo que registraste.</p>
+        <p className="registration-success-note">Ya puedes hacer tu pedido con el teléfono que acabas de registrar.</p>
+        <Link className="registration-success-order" href="/pedido-mayorista">Ir al formulario de pedidos <span aria-hidden="true">→</span></Link>
       </section>
     );
   }

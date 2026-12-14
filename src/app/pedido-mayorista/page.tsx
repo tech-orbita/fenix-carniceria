@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
+import Link from "next/link";
 
 import "./wholesale-order.css";
 import { WholesaleOrderForm } from "./wholesale-order-form";
@@ -9,9 +10,7 @@ export const metadata: Metadata = {
   description: "Realiza tu pedido mayorista directamente con Fénix Carnes.",
 };
 
-export default async function WholesaleOrderPage({ searchParams }: { searchParams: Promise<{ demo?: string }> }) {
-  const { demo: demoParam } = await searchParams;
-  const demo = demoParam === "formulario" && (process.env.NODE_ENV !== "production" || process.env.VERCEL_ENV === "preview");
+export default function WholesaleOrderPage() {
   return (
     <main className="wholesale-order-page">
       <div className="wholesale-order-shell">
@@ -19,9 +18,8 @@ export default async function WholesaleOrderPage({ searchParams }: { searchParam
           <Image alt="Fénix Carnes" height={120} priority src="/logo-fenix-bn.svg" width={230} />
           <div><span>Portal mayorista</span><h1>Haz tu pedido directamente</h1><p>Escribe cada producto en una línea y al finalizar recibirás tu número de pedido.</p></div>
         </header>
-        {demo && <div className="portal-demo-banner" role="status">Vista de prueba · El pedido aparecerá en el panel con la marca PRUEBA y no activará automatizaciones</div>}
-        <WholesaleOrderForm demo={demo} />
-        <footer>Fénix Carnes · Pedido seguro para clientes mayoristas registrados</footer>
+        <WholesaleOrderForm />
+        <footer>Fénix Carnes · Pedido seguro para clientes mayoristas registrados · <Link href="/registro-mayorista">Registrar un negocio nuevo</Link></footer>
       </div>
     </main>
   );
