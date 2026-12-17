@@ -263,6 +263,51 @@ export async function syncHighLevelOrderFields(
   }
 }
 
+export async function reportWholesalePaymentProof(
+  context: HighLevelContext,
+  proofUrl: string,
+) {
+  const config = await resolvedConfiguration(context);
+  if (!config) return { ok: false as const, skipped: false as const, message: "El comprobante no tiene un contacto de Orbita asociado." };
+  const workflowId = process.env.GHL_WHOLESALE_PAYMENT_WORKFLOW_ID?.trim()
+    || "3f382daf-a59a-451a-9d42-ddc04bf8bdf6";
+  try {
+    const url = new URL(proofUrl);
+    if (url.protocol !== "https:") throw new Error("El enlace del comprobante no es seguro");
+    const fields = await contactCustomFields(config.locationId, config.token);
+    const proofFieldId = matchingField(
+      fields,
+      process.env.GHL_PAYMENT_PROOF_CUSTOM_FIELD_ID?.trim(),
+      ["aqui puedes subir tu comprobante de pago", "comprobante de pago", "payment proof"],
+    );
+    if (!proofFieldId) throw new Error("No se encontró el campo personalizado del comprobante de pago");
+    await ghlFetch(`/contacts/${encodeURIComponent(config.contactId)}`, config.token, {
+      method: "PUT",
+      headers: { Version: "2021-07-28" },
+      body: JSON.stringify({ customFields: [{ id: proofFieldId, field_value: url.toString() }] }),
+    });
+    await ghlFetch(
+      `/contacts/${encodeURIComponent(config.contactId)}/workflow/${encodeURIComponent(workflowId)}`,
+      config.token,
+      {
+        method: "POST",
+        headers: { Version: "2021-07-28" },
+        body: JSON.stringify({}),
+      },
+    );
+    return { ok: true as const, skipped: false as const };
+  } catch (error) {
+    console.error("[highlevel-payment-proof] No se pudo reportar el comprobante al grupo", {
+      message: error instanceof Error ? error.message : "Error desconocido",
+    });
+    return {
+      ok: false as const,
+      skipped: false as const,
+      message: error instanceof Error ? error.message : "No se pudo reportar el comprobante al grupo de pagos.",
+    };
+  }
+}
+
 const pipelineNames: Record<PipelineSegment, string> = {
   wholesale: "Mayoristas",
   retail: "Minoristas",

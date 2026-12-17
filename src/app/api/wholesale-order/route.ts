@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { NextRequest, NextResponse } from "next/server";
 
-import { classifyHighLevelContact, sendHighLevelMessage, syncHighLevelOrderFields, syncWholesalePipeline } from "@/lib/orders/highlevel-pipeline";
+import { classifyHighLevelContact, reportWholesalePaymentProof, sendHighLevelMessage, syncHighLevelOrderFields, syncWholesalePipeline } from "@/lib/orders/highlevel-pipeline";
 import { wholesaleOrderConfirmationMessage } from "@/lib/orders/wholesale-messages";
 import { parseOrderTextDetailed } from "@/lib/orders/product-parser";
 import { selectedWholesaleCustomer } from "@/lib/orders/wholesale-customer-lookup";
@@ -23,17 +23,17 @@ async function persistPortalPaymentProof(
   file: File | undefined,
   proof: WholesalePaymentProof | undefined,
 ) {
-  if (!file || !proof) return { saved: false, error: "" };
+  if (!file || !proof) return { saved: false, error: "", storagePath: "" };
   const bytes = await file.arrayBuffer();
   if (!bytes.byteLength || bytes.byteLength !== proof.size || bytes.byteLength > maxWholesalePaymentProofBytes) {
-    return { saved: false, error: "El comprobante recibido no es válido." };
+    return { saved: false, error: "El comprobante recibido no es válido.", storagePath: "" };
   }
   const storagePath = `wholesale/${orderId}/${idempotencyKey}.${proof.extension}`;
   const { error: uploadError } = await supabase.storage
     .from("order-payment-proofs")
     .upload(storagePath, bytes, { contentType: proof.mimeType, upsert: false });
   if (uploadError && !/already exists|duplicate/i.test(uploadError.message)) {
-    return { saved: false, error: "No pudimos guardar el comprobante de pago." };
+    return { saved: false, error: "No pudimos guardar el comprobante de pago.", storagePath: "" };
   }
   const { error: attachmentError } = await supabase.from("order_attachments").upsert({
     order_id: orderId,
@@ -43,9 +43,9 @@ async function persistPortalPaymentProof(
   }, { onConflict: "storage_path", ignoreDuplicates: true });
   if (attachmentError) {
     await supabase.storage.from("order-payment-proofs").remove([storagePath]);
-    return { saved: false, error: "No pudimos vincular el comprobante con el pedido." };
+    return { saved: false, error: "No pudimos vincular el comprobante con el pedido.", storagePath: "" };
   }
-  return { saved: true, error: "" };
+  return { saved: true, error: "", storagePath };
 }
 
 function sameOrigin(request: Request) {
@@ -250,15 +250,30 @@ export async function POST(request: NextRequest) {
     ]);
   }
 
+  let paymentProofUrl = "";
+  let paymentProofIntegrationError = "";
+  if (proofResult.storagePath) {
+    const { data: signedProof, error: signedProofError } = await supabase.storage
+      .from("order-payment-proofs")
+      .createSignedUrl(proofResult.storagePath, 60 * 60);
+    paymentProofUrl = signedProof?.signedUrl ?? "";
+    if (signedProofError || !paymentProofUrl) {
+      paymentProofIntegrationError = "No pudimos preparar el comprobante para enviarlo al grupo de pagos.";
+    }
+  }
+
   await supabase.from("wholesale_portal_access_attempts").update({ succeeded: true }).eq("client_fingerprint", fingerprint).eq("succeeded", false);
   const context = { contactId: customer.ghl_contact_id ?? undefined };
-  const [pipeline, fields, classification, confirmation] = await Promise.all([
+  const [pipeline, fields, classification, confirmation, paymentProofReport] = await Promise.all([
     syncWholesalePipeline(context, "order_placed", `${customer.name} · ${created.order_number}`, 0),
     syncHighLevelOrderFields(context, { orderNumber: created.order_number, total: 0 }),
     classifyHighLevelContact(context, "wholesale"),
     sendHighLevelMessage(context, wholesaleOrderConfirmationMessage({ customer: customer.name, orderNumber: created.order_number })),
+    paymentProofUrl
+      ? reportWholesalePaymentProof(context, paymentProofUrl)
+      : Promise.resolve({ ok: !paymentProofIntegrationError, skipped: !paymentProofIntegrationError, message: paymentProofIntegrationError }),
   ]);
-  const integrations = [pipeline, fields, classification, confirmation];
+  const integrations = [pipeline, fields, classification, confirmation, paymentProofReport];
   const integrationOk = integrations.every((result) => result.ok || ("skipped" in result && result.skipped));
   const integrationErrors = integrations
     .filter((result) => !result.ok && !("skipped" in result && result.skipped))
@@ -293,4 +308,3 @@ export async function POST(request: NextRequest) {
     warning: proofResult.error || undefined,
   }, { status: 201 });
 }
-

@@ -1,7 +1,7 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { classifyHighLevelContact, sendHighLevelMessage, syncHighLevelOrderFields, syncRetailPipeline } from "../src/lib/orders/highlevel-pipeline.ts";
+import { classifyHighLevelContact, reportWholesalePaymentProof, sendHighLevelMessage, syncHighLevelOrderFields, syncRetailPipeline } from "../src/lib/orders/highlevel-pipeline.ts";
 
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };
@@ -534,6 +534,35 @@ test("llena Pedido y Valor del pedido en los campos del contacto", async () => {
       { id: "total-field", field_value: 185_000 },
     ],
   });
+});
+
+test("reporta el comprobante mayorista al workflow del grupo de pagos", async () => {
+  configure();
+  process.env.GHL_WHOLESALE_PAYMENT_WORKFLOW_ID = "payment-workflow";
+  const requests = [];
+  globalThis.fetch = async (input, init = {}) => {
+    requests.push({ url: String(input), init });
+    if (String(input).includes("/customFields?")) return Response.json({ customFields: [{
+      id: "payment-proof-field",
+      name: "Aqui puedes subir tu comprobante de Pago",
+      fieldKey: "contact.aqui_puedes_subir_tu_comprobante_de_pago",
+    }] });
+    return Response.json({ succeeded: true });
+  };
+
+  const result = await reportWholesalePaymentProof(
+    { locationId: "location-payment-proof", contactId: "contact-payment-proof" },
+    "https://files.example/comprobante.jpg?token=firma",
+  );
+
+  assert.equal(result.ok, true);
+  const update = requests.find((request) => request.url.endsWith("/contacts/contact-payment-proof"));
+  assert.deepEqual(JSON.parse(String(update.init.body)), {
+    customFields: [{ id: "payment-proof-field", field_value: "https://files.example/comprobante.jpg?token=firma" }],
+  });
+  const enrollment = requests.find((request) => request.url.endsWith("/contacts/contact-payment-proof/workflow/payment-workflow"));
+  assert.equal(enrollment.init.method, "POST");
+  assert.deepEqual(JSON.parse(String(enrollment.init.body)), {});
 });
 
 test("clasifica una conversación minorista y retira la etiqueta mayorista", async () => {
