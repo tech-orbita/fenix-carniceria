@@ -16,9 +16,9 @@ export async function GET(_request: Request, context: { params: Promise<{ attach
     .maybeSingle();
   const order = Array.isArray(attachment?.orders) ? attachment?.orders[0] : attachment?.orders;
   if (!attachment || !["wholesale", "retail"].includes(order?.customer_type ?? "")) return NextResponse.json({ error: "Comprobante no encontrado." }, { status: 404 });
-  const bucket = order?.customer_type === "retail" ? "order-payment-proofs" : "wholesale-payment-proofs";
-  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(attachment.storage_path, 60);
+  const { data, error } = await supabase.storage.from("order-payment-proofs").createSignedUrl(attachment.storage_path, 60);
   if (error || !data?.signedUrl) return NextResponse.json({ error: "No pudimos abrir el comprobante." }, { status: 500 });
   return NextResponse.redirect(data.signedUrl);
 }
+
 
