@@ -6,11 +6,47 @@ import { classifyHighLevelContact, sendHighLevelMessage, syncHighLevelOrderField
 import { wholesaleOrderConfirmationMessage } from "@/lib/orders/wholesale-messages";
 import { parseOrderTextDetailed } from "@/lib/orders/product-parser";
 import { selectedWholesaleCustomer } from "@/lib/orders/wholesale-customer-lookup";
-import { validateWholesalePortalOrder } from "@/lib/orders/wholesale-portal";
+import { maxWholesalePaymentProofBytes, type WholesalePaymentProof, validateWholesalePaymentProof, validateWholesalePortalOrder } from "@/lib/orders/wholesale-portal";
 import { normalizedWholesaleBusiness, normalizedWholesalePhone } from "@/lib/orders/wholesale-routes";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
+
+const maxMultipartRequestBytes = maxWholesalePaymentProofBytes + 512 * 1024;
+
+type AdminClient = ReturnType<typeof createAdminClient>;
+
+async function persistPortalPaymentProof(
+  supabase: AdminClient,
+  orderId: number,
+  idempotencyKey: string,
+  file: File | undefined,
+  proof: WholesalePaymentProof | undefined,
+) {
+  if (!file || !proof) return { saved: false, error: "" };
+  const bytes = await file.arrayBuffer();
+  if (!bytes.byteLength || bytes.byteLength !== proof.size || bytes.byteLength > maxWholesalePaymentProofBytes) {
+    return { saved: false, error: "El comprobante recibido no es válido." };
+  }
+  const storagePath = `wholesale/${orderId}/${idempotencyKey}.${proof.extension}`;
+  const { error: uploadError } = await supabase.storage
+    .from("order-payment-proofs")
+    .upload(storagePath, bytes, { contentType: proof.mimeType, upsert: false });
+  if (uploadError && !/already exists|duplicate/i.test(uploadError.message)) {
+    return { saved: false, error: "No pudimos guardar el comprobante de pago." };
+  }
+  const { error: attachmentError } = await supabase.from("order_attachments").upsert({
+    order_id: orderId,
+    kind: "payment_proof",
+    storage_path: storagePath,
+    mime_type: proof.mimeType,
+  }, { onConflict: "storage_path", ignoreDuplicates: true });
+  if (attachmentError) {
+    await supabase.storage.from("order-payment-proofs").remove([storagePath]);
+    return { saved: false, error: "No pudimos vincular el comprobante con el pedido." };
+  }
+  return { saved: true, error: "" };
+}
 
 function sameOrigin(request: Request) {
   const origin = request.headers.get("origin");
@@ -27,16 +63,37 @@ function requestFingerprint(request: Request, identity: string) {
 
 export async function POST(request: NextRequest) {
   if (!sameOrigin(request)) return NextResponse.json({ error: "Origen no permitido." }, { status: 403 });
-  if (Number(request.headers.get("content-length") ?? 0) > 30_000) {
+  if (Number(request.headers.get("content-length") ?? 0) > maxMultipartRequestBytes) {
     return NextResponse.json({ error: "El formulario es demasiado grande." }, { status: 413 });
   }
 
   let raw: unknown;
-  try { raw = await request.json(); }
+  let paymentProofFile: File | undefined;
+  try {
+    if (request.headers.get("content-type")?.toLowerCase().startsWith("multipart/form-data")) {
+      const form = await request.formData();
+      const customerId = form.get("customerId");
+      raw = {
+        idempotencyKey: form.get("idempotencyKey"),
+        customerId: typeof customerId === "string" && /^\d+$/.test(customerId) ? Number(customerId) : undefined,
+        businessName: form.get("businessName"),
+        phone: form.get("phone"),
+        orderText: form.get("orderText"),
+      };
+      const proof = form.get("paymentProof");
+      paymentProofFile = proof instanceof File ? proof : undefined;
+    } else {
+      raw = await request.json();
+    }
+  }
   catch { return NextResponse.json({ error: "No pudimos leer el formulario." }, { status: 400 }); }
 
   let orderInput;
-  try { orderInput = validateWholesalePortalOrder(raw); }
+  let paymentProof: WholesalePaymentProof | undefined;
+  try {
+    orderInput = validateWholesalePortalOrder(raw);
+    paymentProof = validateWholesalePaymentProof(paymentProofFile);
+  }
   catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Pedido inválido." }, { status: 422 });
   }
@@ -73,7 +130,7 @@ export async function POST(request: NextRequest) {
       business_name: orderInput.businessName,
       phone: orderInput.phone,
       order_text: orderInput.orderText,
-      notes: orderInput.notes ?? null,
+      payment_proof: paymentProof ? { name: paymentProof.name, mime_type: paymentProof.mimeType, size: paymentProof.size } : null,
       parsed_items: parsed.items,
       unresolved: parsed.unresolved,
     },
@@ -85,8 +142,24 @@ export async function POST(request: NextRequest) {
       .eq("idempotency_key", orderInput.idempotencyKey)
       .maybeSingle();
     if (existing?.order_id) {
-      const { data: existingOrder } = await supabase.from("orders").select("order_number,status").eq("id", existing.order_id).maybeSingle();
-      if (existingOrder) return NextResponse.json({ ok: true, duplicate: true, orderNumber: existingOrder.order_number, status: existingOrder.status });
+      const { data: existingOrder } = await supabase.from("orders").select("id,order_number,status").eq("id", existing.order_id).maybeSingle();
+      if (existingOrder) {
+        const proofResult = await persistPortalPaymentProof(supabase, existingOrder.id, orderInput.idempotencyKey, paymentProofFile, paymentProof);
+        if (proofResult.error) {
+          await Promise.all([
+            supabase.from("orders").update({ status: "needs_review" }).eq("id", existingOrder.id),
+            supabase.from("form_submissions").update({ status: "needs_review", error_message: proofResult.error }).eq("idempotency_key", orderInput.idempotencyKey),
+          ]);
+        }
+        return NextResponse.json({
+          ok: true,
+          duplicate: true,
+          orderNumber: existingOrder.order_number,
+          status: existingOrder.status,
+          paymentProofSaved: proofResult.saved,
+          warning: proofResult.error || undefined,
+        });
+      }
     }
     return NextResponse.json({ error: "Este envío todavía se está procesando. Espera unos segundos antes de intentar nuevamente." }, { status: 409 });
   }
@@ -142,7 +215,7 @@ export async function POST(request: NextRequest) {
         submission_id: submission.id,
         business_name: orderInput.businessName,
         phone: orderInput.phone,
-        notes: orderInput.notes ?? null,
+        payment_proof: paymentProof ? { name: paymentProof.name, mime_type: paymentProof.mimeType, size: paymentProof.size } : null,
         unresolved: parsed.unresolved,
       },
     },
@@ -153,7 +226,7 @@ export async function POST(request: NextRequest) {
     p_source_reference: `system:wholesale-order:${orderInput.idempotencyKey}`,
     p_source_payload: sourcePayload,
     p_status: needsReview ? "needs_review" : "received",
-    p_notes: orderInput.notes ?? null,
+    p_notes: null,
     p_items: parsed.items,
   });
   const created = Array.isArray(createdRows) ? createdRows[0] : createdRows;
@@ -161,6 +234,20 @@ export async function POST(request: NextRequest) {
     await supabase.from("form_submissions").update({ status: "failed", error_message: "No se pudo crear el pedido.", completed_at: new Date().toISOString() }).eq("id", submission.id);
     console.error("[wholesale-order-form] Could not create order", { code: orderError?.code, message: orderError?.message, submissionId: submission.id });
     return NextResponse.json({ error: "Recibimos el formulario, pero no pudimos crear el pedido. El equipo podrá revisarlo; no lo envíes repetidamente." }, { status: 500 });
+  }
+
+  const proofResult = await persistPortalPaymentProof(
+    supabase,
+    Number(created.order_id),
+    orderInput.idempotencyKey,
+    paymentProofFile,
+    paymentProof,
+  );
+  if (proofResult.error) {
+    await Promise.all([
+      supabase.from("orders").update({ status: "needs_review" }).eq("id", created.order_id),
+      supabase.from("form_submissions").update({ status: "needs_review", error_message: proofResult.error }).eq("id", submission.id),
+    ]);
   }
 
   await supabase.from("wholesale_portal_access_attempts").update({ succeeded: true }).eq("client_fingerprint", fingerprint).eq("succeeded", false);
@@ -176,19 +263,22 @@ export async function POST(request: NextRequest) {
   const integrationErrors = integrations
     .filter((result) => !result.ok && !("skipped" in result && result.skipped))
     .map((result) => "message" in result ? result.message : "Integración pendiente")
+    .filter(Boolean);
+  const integrationErrorText = integrationErrors.join(" · ").slice(0, 1_000);
+  const combinedErrors = [proofResult.error, integrationErrorText]
     .filter(Boolean)
     .join(" · ")
     .slice(0, 1_000);
   await Promise.all([
     supabase.from("form_submissions").update({
       integration_status: integrationOk ? "sent" : "failed",
-      error_message: integrationErrors || null,
+      error_message: combinedErrors || null,
     }).eq("id", submission.id),
     supabase.from("integration_outbox").update({
       status: integrationOk ? "sent" : "failed",
       attempts: 1,
       sent_at: integrationOk ? new Date().toISOString() : null,
-      last_error: integrationErrors || null,
+      last_error: integrationErrorText || null,
       next_attempt_at: integrationOk ? new Date().toISOString() : new Date(Date.now() + 5 * 60_000).toISOString(),
     }).eq("event_type", "wholesale.order.created").eq("aggregate_id", String(created.order_id)),
   ]);
@@ -196,8 +286,11 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({
     ok: true,
     orderNumber: created.order_number,
-    status: created.order_status,
-    needsReview,
+    status: proofResult.error ? "needs_review" : created.order_status,
+    needsReview: needsReview || Boolean(proofResult.error),
     integrationsPending: !integrationOk,
+    paymentProofSaved: proofResult.saved,
+    warning: proofResult.error || undefined,
   }, { status: 201 });
 }
+

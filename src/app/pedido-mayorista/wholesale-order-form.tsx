@@ -17,10 +17,12 @@ export function WholesaleOrderForm() {
   const [customerNotice, setCustomerNotice] = useState<Notice>({ kind: "idle" });
   const [phone, setPhone] = useState("");
   const [orderText, setOrderText] = useState("");
-  const [notes, setNotes] = useState("");
+  const [paymentProof, setPaymentProof] = useState<File | null>(null);
+  const [fileInputKey, setFileInputKey] = useState(0);
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
   const [notice, setNotice] = useState<Notice>({ kind: "idle" });
   const [receipt, setReceipt] = useState<string | null>(null);
+  const [paymentProofStatus, setPaymentProofStatus] = useState<"none" | "saved" | "failed">("none");
   const [registrationRequired, setRegistrationRequired] = useState(false);
   const parsed = useMemo(() => parseOrderTextDetailed(orderText), [orderText]);
 
@@ -83,6 +85,10 @@ export function WholesaleOrderForm() {
       setNotice({ kind: "error", message: "Escribe al menos un producto para poder revisar el pedido." });
       return;
     }
+    if (paymentProof && paymentProof.size > 10 * 1024 * 1024) {
+      setNotice({ kind: "error", message: "El comprobante no puede superar 10 MB." });
+      return;
+    }
     let resolvedCustomerId = customerId;
     let resolvedBusinessName = businessName;
     if (!resolvedCustomerId) {
@@ -98,29 +104,38 @@ export function WholesaleOrderForm() {
     setRegistrationRequired(false);
     setNotice({ kind: "loading", message: "Guardando tu pedido…" });
     try {
+      const formData = new FormData();
+      formData.set("idempotencyKey", idempotencyKey);
+      formData.set("customerId", String(resolvedCustomerId));
+      formData.set("businessName", resolvedBusinessName);
+      formData.set("phone", phone);
+      formData.set("orderText", orderText);
+      if (paymentProof) formData.set("paymentProof", paymentProof);
       const response = await fetch("/api/wholesale-order", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ idempotencyKey, customerId: resolvedCustomerId, businessName: resolvedBusinessName, phone, orderText, notes }),
+        body: formData,
       });
-      const result = await response.json() as { error?: string; orderNumber?: string; registrationRequired?: boolean };
+      const result = await response.json() as { error?: string; orderNumber?: string; registrationRequired?: boolean; paymentProofSaved?: boolean; warning?: string };
       setRegistrationRequired(result.registrationRequired === true);
       if (!response.ok || !result.orderNumber) throw new Error(result.error || "No pudimos guardar el pedido.");
       setReceipt(result.orderNumber);
-      setNotice({ kind: "success", message: "Pedido guardado correctamente." });
+      setPaymentProofStatus(paymentProof ? result.paymentProofSaved ? "saved" : "failed" : "none");
+      setNotice({ kind: result.warning ? "error" : "success", message: result.warning || "Pedido guardado correctamente." });
     } catch (error) {
       setNotice({ kind: "error", message: error instanceof Error ? error.message : "No pudimos guardar el pedido." });
     }
   }
 
   function reset() {
-    setOrderText(""); setNotes(""); setIdempotencyKey(crypto.randomUUID()); setReceipt(null); setRegistrationRequired(false); setNotice({ kind: "idle" });
+    setOrderText(""); setPaymentProof(null); setFileInputKey((value) => value + 1); setIdempotencyKey(crypto.randomUUID()); setReceipt(null); setPaymentProofStatus("none"); setRegistrationRequired(false); setNotice({ kind: "idle" });
   }
 
   if (receipt) return (
     <section className="wholesale-order-card portal-receipt" role="status">
         <span className="portal-receipt-check">✓</span><p>Pedido recibido</p><h2>{receipt}</h2><strong>{businessName}</strong>
       <ul><li>Cada línea de tu pedido se guardó por separado.</li><li>La ruta asignada al establecimiento se aplicó automáticamente.</li></ul>
+      {paymentProofStatus === "saved" ? <p className="portal-notice">Comprobante de pago guardado correctamente.</p> : null}
+      {paymentProofStatus === "failed" ? <p className="portal-notice is-error">El pedido fue recibido, pero el comprobante quedó pendiente de revisión.</p> : null}
       <button className="portal-primary-button" onClick={reset} type="button">Hacer otro pedido</button>
     </section>
   );
@@ -142,10 +157,11 @@ export function WholesaleOrderForm() {
           {parsed.items.length ? <ol>{parsed.items.map((item, index) => <li key={`${index}-${item.product_name}`}><b>{item.quantity || "Sin cantidad"}{item.quantity ? ` ${item.unit === "cantidad" ? "" : item.unit}` : ""}</b><span>{item.product_name}{item.preparation ? ` · ${item.preparation}` : ""}</span></li>)}</ol> : <p>Tu pedido aparecerá aquí organizado para que puedas revisarlo antes de enviarlo.</p>}
           {parsed.unresolved.length > 0 && <p className="portal-preview-warning">Revisa estas líneas: {parsed.unresolved.join(" · ")}</p>}
         </section>
-        <div className="portal-details-grid"><label className="portal-wide"><span>Observaciones <small>opcional</small></span><textarea maxLength={2000} onChange={(event) => setNotes(event.target.value)} placeholder="Indicaciones generales para preparar el pedido" rows={3} value={notes} /></label></div>
+        <div className="portal-details-grid"><label className="portal-upload portal-wide"><span>Comprobante de pago <small>opcional</small></span><input accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf" key={fileInputKey} onChange={(event) => setPaymentProof(event.target.files?.[0] ?? null)} type="file" /><small>Formatos permitidos: JPG, PNG, WEBP, HEIC y PDF. Tamaño máximo: 10 MB.</small></label></div>
         {notice.message && <p className={`portal-notice is-${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>{notice.message}</p>}
         <div className="portal-submit-row"><p>Antes de enviar, revisa que las cantidades y los productos estén correctos.</p><button className="portal-primary-button" disabled={notice.kind === "loading"} type="submit">{notice.kind === "loading" ? "Revisando…" : "Enviar pedido"}</button></div>
       </form>
     </section>
   );
 }
+
