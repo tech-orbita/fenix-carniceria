@@ -236,6 +236,24 @@ export async function ingestOrder(body: IngestBody) {
     .single();
 
   if (orderError || !order) {
+    if (orderError?.code === "23505" && normalizedBody.source_reference) {
+      const { data: existingOrder } = await supabase
+        .from("orders")
+        .select("id,order_number,status")
+        .eq("source", normalizedBody.source)
+        .eq("source_reference", normalizedBody.source_reference)
+        .maybeSingle();
+      if (existingOrder) {
+        // HighLevel puede reenviar el mismo webhook. Responder éxito evita que
+        // lo siga reintentando cuando el pedido ya está visible en el panel.
+        return NextResponse.json({
+          id: existingOrder.id,
+          order_number: existingOrder.order_number,
+          status: existingOrder.status,
+          duplicate: true,
+        }, { status: 200 });
+      }
+    }
     const status = orderError?.code === "23505" ? 409 : 500;
     return NextResponse.json({ error: status === 409 ? "Order already received" : "Could not save order" }, { status });
   }

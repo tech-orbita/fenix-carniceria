@@ -16,6 +16,13 @@ const maxMultipartRequestBytes = maxWholesalePaymentProofBytes + 512 * 1024;
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
+const transientDatabaseCodes = new Set(["40001", "40P01", "55P03", "57014", "PGRST000", "PGRST001", "PGRST002"]);
+
+function isTransientDatabaseError(error: { code?: string; message?: string } | null) {
+  if (!error) return false;
+  return transientDatabaseCodes.has(error.code ?? "") || /timeout|timed out|connection|temporar|fetch failed/i.test(error.message ?? "");
+}
+
 async function persistPortalPaymentProof(
   supabase: AdminClient,
   orderId: number,
@@ -243,16 +250,54 @@ export async function POST(request: NextRequest) {
       },
     },
   };
-  const { data: createdRows, error: orderError } = await supabase.rpc("create_wholesale_form_order", {
+  const sourceReference = `system:wholesale-order:${orderInput.idempotencyKey}`;
+  const createOrderArguments = {
     p_submission_id: submission.id,
     p_customer_id: customer.id,
-    p_source_reference: `system:wholesale-order:${orderInput.idempotencyKey}`,
+    p_source_reference: sourceReference,
     p_source_payload: sourcePayload,
     p_status: needsReview ? "needs_review" : "received",
     p_notes: null,
     p_items: parsed.items,
-  });
-  const created = Array.isArray(createdRows) ? createdRows[0] : createdRows;
+  };
+  let { data: createdRows, error: orderError } = await supabase.rpc("create_wholesale_form_order", createOrderArguments);
+  let created = Array.isArray(createdRows) ? createdRows[0] : createdRows;
+
+  // Si la respuesta se perdió después del commit, recuperar el pedido por su
+  // referencia única evita informar un fallo y evita crear un duplicado.
+  if (!created && orderError) {
+    const { data: committedOrder } = await supabase
+      .from("orders")
+      .select("id,order_number,status")
+      .eq("source", "form")
+      .eq("source_reference", sourceReference)
+      .maybeSingle();
+    if (committedOrder) {
+      created = { order_id: committedOrder.id, order_number: committedOrder.order_number, order_status: committedOrder.status };
+      orderError = null;
+    }
+  }
+
+  // Una serialización, bloqueo o desconexión temporal puede resolverse en un
+  // segundo intento. La referencia única hace que este reintento sea seguro.
+  if (!created && isTransientDatabaseError(orderError)) {
+    const retried = await supabase.rpc("create_wholesale_form_order", createOrderArguments);
+    createdRows = retried.data;
+    orderError = retried.error;
+    created = Array.isArray(createdRows) ? createdRows[0] : createdRows;
+    if (!created) {
+      const { data: committedOrder } = await supabase
+        .from("orders")
+        .select("id,order_number,status")
+        .eq("source", "form")
+        .eq("source_reference", sourceReference)
+        .maybeSingle();
+      if (committedOrder) {
+        created = { order_id: committedOrder.id, order_number: committedOrder.order_number, order_status: committedOrder.status };
+        orderError = null;
+      }
+    }
+  }
   if (orderError || !created) {
     const diagnostic = orderError?.message?.trim();
     await supabase.from("form_submissions").update({
