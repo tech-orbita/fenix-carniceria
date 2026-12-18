@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { NextRequest, NextResponse } from "next/server";
 
-import { classifyHighLevelContact, reportWholesalePaymentProof, sendHighLevelMessage, syncHighLevelOrderFields, syncWholesalePipeline } from "@/lib/orders/highlevel-pipeline";
+import { classifyHighLevelContact, findHighLevelConversationByPhone, reportWholesalePaymentProof, sendHighLevelMessage, syncHighLevelOrderFields, syncWholesalePipeline } from "@/lib/orders/highlevel-pipeline";
 import { wholesaleOrderConfirmationMessage } from "@/lib/orders/wholesale-messages";
 import { parseOrderTextDetailed } from "@/lib/orders/product-parser";
 import { selectedWholesaleCustomer } from "@/lib/orders/wholesale-customer-lookup";
@@ -119,6 +119,14 @@ export async function POST(request: NextRequest) {
   }
   await supabase.from("wholesale_portal_access_attempts").insert({ client_fingerprint: fingerprint, succeeded: false });
 
+  const submissionPayload = {
+    business_name: orderInput.businessName,
+    phone: orderInput.phone,
+    order_text: orderInput.orderText,
+    payment_proof: paymentProof ? { name: paymentProof.name, mime_type: paymentProof.mimeType, size: paymentProof.size } : null,
+    parsed_items: parsed.items,
+    unresolved: parsed.unresolved,
+  };
   const { data: submission, error: submissionError } = await supabase.from("form_submissions").insert({
     form_type: "wholesale_order",
     source: "system",
@@ -126,14 +134,7 @@ export async function POST(request: NextRequest) {
     status: "processing",
     integration_status: "pending",
     client_fingerprint: fingerprint,
-    payload: {
-      business_name: orderInput.businessName,
-      phone: orderInput.phone,
-      order_text: orderInput.orderText,
-      payment_proof: paymentProof ? { name: paymentProof.name, mime_type: paymentProof.mimeType, size: paymentProof.size } : null,
-      parsed_items: parsed.items,
-      unresolved: parsed.unresolved,
-    },
+    payload: submissionPayload,
   }).select("id").single();
   if (submissionError?.code === "23505") {
     const { data: existing } = await supabase.from("form_submissions")
@@ -194,6 +195,13 @@ export async function POST(request: NextRequest) {
       integration_status: "not_required",
       error_message: "Cliente mayorista no registrado o establecimiento no seleccionado.",
       completed_at: new Date().toISOString(),
+      // El cliente recibe la instrucción de registrarse. Se conserva en el
+      // historial, pero no se envía a la bandeja operativa como pedido fallido.
+      payload: {
+        ...submissionPayload,
+        review_resolution: "registration_required",
+        review_resolved_at: new Date().toISOString(),
+      },
     }).eq("id", submission.id);
     return NextResponse.json({
       error: "No pudimos confirmar el establecimiento para ese teléfono. Comprueba el número o regístrate antes de enviar el pedido.",
@@ -205,9 +213,15 @@ export async function POST(request: NextRequest) {
   // HighLevel conserva un único contacto cuando una persona administra varios
   // establecimientos con el mismo teléfono. La base local mantiene cada sede
   // por separado y reutiliza el contacto ya asociado para sus integraciones.
-  const highLevelContactId = customer.ghl_contact_id
+  let highLevelContactId = customer.ghl_contact_id
     ?? (candidates ?? []).find((candidate) => candidate.id !== customer.id && candidate.ghl_contact_id)?.ghl_contact_id
     ?? null;
+  if (!highLevelContactId) {
+    const lookup = await findHighLevelConversationByPhone(orderInput.phone);
+    if (lookup.ok && lookup.context?.contactId) {
+      highLevelContactId = lookup.context.contactId;
+    }
+  }
 
   const needsReview = parsed.unresolved.length > 0 || parsed.items.some((item) => item.quantity <= 0);
   const sourcePayload = {
@@ -237,7 +251,12 @@ export async function POST(request: NextRequest) {
   });
   const created = Array.isArray(createdRows) ? createdRows[0] : createdRows;
   if (orderError || !created) {
-    await supabase.from("form_submissions").update({ status: "failed", error_message: "No se pudo crear el pedido.", completed_at: new Date().toISOString() }).eq("id", submission.id);
+    const diagnostic = orderError?.message?.trim();
+    await supabase.from("form_submissions").update({
+      status: "failed",
+      error_message: diagnostic ? `No se pudo crear el pedido: ${diagnostic}`.slice(0, 1_000) : "No se pudo crear el pedido.",
+      completed_at: new Date().toISOString(),
+    }).eq("id", submission.id);
     console.error("[wholesale-order-form] Could not create order", { code: orderError?.code, message: orderError?.message, submissionId: submission.id });
     return NextResponse.json({ error: "Recibimos el formulario, pero no pudimos crear el pedido. El equipo podrá revisarlo; no lo envíes repetidamente." }, { status: 500 });
   }

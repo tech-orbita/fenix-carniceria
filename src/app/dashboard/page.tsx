@@ -148,7 +148,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     ? Promise.resolve({ data: [], error: null })
     : supabase.from("form_submissions")
       .select("id,form_type,status,integration_status,error_message,submitted_at,payload")
-      .or("status.in.(needs_review,failed),integration_status.eq.failed")
+      // La bandeja operativa solo muestra formularios que no pudieron crear su
+      // resultado. Los fallos de CRM quedan en el historial técnico: un pedido
+      // ya creado no debe volver a aparecer como si faltara cargarlo.
+      .in("status", ["needs_review", "failed"])
       .order("submitted_at", { ascending: false })
       .limit(50);
   const [{ data: queriedRows, error: ordersError }, retailCatalog, { data: formAlertRows, error: formAlertsError }] = await Promise.all([query, retailCatalogPromise, formAlertsPromise]);
@@ -253,9 +256,17 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         };
       });
 
+  const lastShownAlertByKey = new Map<string, number>();
   const formSubmissionAlerts: FormSubmissionAlert[] = (formAlertRows ?? []).flatMap((row) => {
     const payload = row.payload && typeof row.payload === "object" && !Array.isArray(row.payload) ? row.payload as Record<string, unknown> : {};
-    if (["resolved", "dismissed", "duplicate_retry"].includes(String(payload.review_resolution ?? ""))) return [];
+    if (typeof payload.review_resolution === "string" && payload.review_resolution.trim()) return [];
+    const phone = typeof payload.phone === "string" ? payload.phone.replace(/\D/g, "") : "";
+    const business = typeof payload.business_name === "string" ? payload.business_name.trim().toLocaleLowerCase("es") : "";
+    const submittedAt = new Date(row.submitted_at).getTime();
+    const duplicateKey = `${row.form_type}:${phone || business || row.id}:${row.error_message ?? ""}`;
+    const newerAlertAt = lastShownAlertByKey.get(duplicateKey);
+    if (newerAlertAt && newerAlertAt - submittedAt <= 30 * 60_000) return [];
+    lastShownAlertByKey.set(duplicateKey, submittedAt);
     return [{
       id: row.id,
       formType: row.form_type,
