@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 import { wholesaleBusinessesForPhone } from "@/lib/orders/wholesale-customer-lookup";
-import { normalizedWholesalePhone } from "@/lib/orders/wholesale-routes";
+import { normalizedWholesaleBusiness, normalizedWholesalePhone } from "@/lib/orders/wholesale-routes";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
@@ -55,7 +55,10 @@ export async function POST(request: NextRequest) {
     .in("id", customerIds);
   if (error) return NextResponse.json({ error: "No pudimos consultar los establecimientos." }, { status: 500 });
 
-  const businesses = wholesaleBusinessesForPhone((customers ?? []).map((customer) => ({
+  const portalCustomers = (customers ?? []).filter((customer) => (
+    normalizedWholesaleBusiness(customer.business_name || customer.name) !== "cliente whatsapp"
+  ));
+  const businesses = wholesaleBusinessesForPhone(portalCustomers.map((customer) => ({
     ...customer,
     phone_aliases: (aliases ?? []).filter((alias) => alias.customer_id === customer.id).map((alias) => alias.phone),
   })), phone);

@@ -181,7 +181,10 @@ export async function POST(request: NextRequest) {
     await supabase.from("form_submissions").update({ status: "failed", error_message: "No se pudo consultar el registro de clientes.", completed_at: new Date().toISOString() }).eq("id", submission.id);
     return NextResponse.json({ error: "No pudimos verificar tu registro. Intenta nuevamente." }, { status: 500 });
   }
-  const customer = selectedWholesaleCustomer((candidates ?? []).map((candidate) => ({
+  const portalCandidates = (candidates ?? []).filter((candidate) => (
+    normalizedWholesaleBusiness(candidate.business_name || candidate.name) !== "cliente whatsapp"
+  ));
+  const customer = selectedWholesaleCustomer(portalCandidates.map((candidate) => ({
     ...candidate,
     phone_aliases: (aliases ?? []).filter((alias) => alias.customer_id === candidate.id).map((alias) => alias.phone),
   })), {
@@ -214,7 +217,7 @@ export async function POST(request: NextRequest) {
   // establecimientos con el mismo teléfono. La base local mantiene cada sede
   // por separado y reutiliza el contacto ya asociado para sus integraciones.
   let highLevelContactId = customer.ghl_contact_id
-    ?? (candidates ?? []).find((candidate) => candidate.id !== customer.id && candidate.ghl_contact_id)?.ghl_contact_id
+    ?? portalCandidates.find((candidate) => candidate.id !== customer.id && candidate.ghl_contact_id)?.ghl_contact_id
     ?? null;
   if (!highLevelContactId) {
     const lookup = await findHighLevelConversationByPhone(orderInput.phone);
