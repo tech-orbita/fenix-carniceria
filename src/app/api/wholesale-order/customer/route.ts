@@ -52,7 +52,6 @@ export async function POST(request: NextRequest) {
     .select("id,name,business_name,phone")
     .eq("customer_type", "wholesale")
     .eq("is_active", true)
-    .not("wholesale_registered_at", "is", null)
     .in("id", customerIds);
   if (error) return NextResponse.json({ error: "No pudimos consultar los establecimientos." }, { status: 500 });
 

@@ -174,7 +174,6 @@ export async function POST(request: NextRequest) {
     .select("id,name,business_name,phone,tax_id,address,route_id,ghl_contact_id")
     .eq("customer_type", "wholesale")
     .eq("is_active", true)
-    .not("wholesale_registered_at", "is", null)
     .in("id", candidateIds)
     : { data: [], error: null };
   if (aliasError || customerError) {
@@ -203,6 +202,13 @@ export async function POST(request: NextRequest) {
     }, { status: 404 });
   }
 
+  // HighLevel conserva un único contacto cuando una persona administra varios
+  // establecimientos con el mismo teléfono. La base local mantiene cada sede
+  // por separado y reutiliza el contacto ya asociado para sus integraciones.
+  const highLevelContactId = customer.ghl_contact_id
+    ?? (candidates ?? []).find((candidate) => candidate.id !== customer.id && candidate.ghl_contact_id)?.ghl_contact_id
+    ?? null;
+
   const needsReview = parsed.unresolved.length > 0 || parsed.items.some((item) => item.quantity <= 0);
   const sourcePayload = {
     source: "system-form",
@@ -210,7 +216,7 @@ export async function POST(request: NextRequest) {
       form: "pedido-mayorista-sistema",
       order_text: orderInput.orderText,
       tax_id: customer.tax_id,
-      contact_id: customer.ghl_contact_id,
+      contact_id: highLevelContactId,
       original_payload: {
         submission_id: submission.id,
         business_name: orderInput.businessName,
@@ -263,7 +269,7 @@ export async function POST(request: NextRequest) {
   }
 
   await supabase.from("wholesale_portal_access_attempts").update({ succeeded: true }).eq("client_fingerprint", fingerprint).eq("succeeded", false);
-  const context = { contactId: customer.ghl_contact_id ?? undefined };
+  const context = { contactId: highLevelContactId ?? undefined };
   const [pipeline, fields, classification, confirmation, paymentProofReport] = await Promise.all([
     syncWholesalePipeline(context, "order_placed", `${customer.name} · ${created.order_number}`, 0),
     syncHighLevelOrderFields(context, { orderNumber: created.order_number, total: 0 }),

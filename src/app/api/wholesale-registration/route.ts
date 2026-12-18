@@ -139,7 +139,23 @@ export async function POST(request: Request) {
         ghl_sync_status: "synced",
         ghl_sync_error: null,
       }).eq("id", customer.id);
-      if (syncUpdateError) throw new Error("El contacto se sincronizó, pero no se pudo guardar su estado local");
+      if (syncUpdateError?.code === "23505") {
+        // HighLevel puede devolver el mismo contacto para varios negocios con
+        // teléfono/correo compartido. La sede queda sincronizada y al crear el
+        // pedido reutiliza el contacto de la otra ficha local.
+        const { error: sharedContactStatusError } = await supabase.from("customers").update({
+          ghl_sync_status: "synced",
+          ghl_sync_error: null,
+        }).eq("id", customer.id);
+        if (sharedContactStatusError) throw new Error("El contacto se sincronizó, pero no se pudo guardar su estado local");
+      } else if (syncUpdateError) {
+        console.error("[wholesale-registration] No se pudo guardar el contacto sincronizado", {
+          customerId: customer.id,
+          code: syncUpdateError.code,
+          message: syncUpdateError.message,
+        });
+        throw new Error("El contacto se sincronizó, pero no se pudo guardar su estado local");
+      }
       if (auditSubmission) await supabase.from("form_submissions").update({
         status: "created",
         integration_status: "sent",
