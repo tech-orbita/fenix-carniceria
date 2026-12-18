@@ -58,6 +58,8 @@ export type Order = {
   formData?: { form: string; order_text?: string; tax_id?: string; billing?: string; maps_url?: string; receiver_phone?: string; payment_proof?: string; payment_proofs?: string[]; contact_id?: string; location_id?: string; conversation_id?: string; conversation_url?: string };
   highLevel?: { contactId?: string; locationId?: string; conversationId?: string; conversationUrl?: string };
   helpRequest?: boolean;
+  helpCategory?: "payment_proof" | "return_adjustment" | "delivery_request" | "order_assistance" | "customer_help";
+  helpReason?: string;
   helpAttachmentUrl?: string;
   helpAttachmentUrls?: string[];
   isTest?: boolean;

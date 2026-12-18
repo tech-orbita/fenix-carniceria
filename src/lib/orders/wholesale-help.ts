@@ -2,9 +2,9 @@ import { timingSafeEqual } from "node:crypto";
 
 import { NextRequest, NextResponse } from "next/server";
 
-import { syncWholesalePipeline } from "@/lib/orders/highlevel-pipeline";
+import { findHighLevelHelpContext, syncWholesalePipeline } from "@/lib/orders/highlevel-pipeline";
 import { normalizeWholesaleHelpPayload } from "@/lib/orders/wholesale-help-payload";
-import { customerIdentityKey } from "@/lib/orders/wholesale-routes";
+import { customerIdentityKey, normalizedWholesalePhone } from "@/lib/orders/wholesale-routes";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export function authorizedWholesaleHelp(request: NextRequest) {
@@ -16,15 +16,32 @@ export function authorizedWholesaleHelp(request: NextRequest) {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
+const genericHelpReason = "El cliente mayorista requiere atención humana.";
+
+function helpCategory(reason: string, attachmentType?: string) {
+  if (/devolu|calidad|descuent|ajuste|reclam|queja/i.test(reason)) return "return_adjustment";
+  if (/horario|\bhora\b|entreg|despach|enviar|env[ií]o/i.test(reason)) return "delivery_request";
+  if (/comprobante|soporte|recibo|pago|transfer|transacci[oó]n|saldo/i.test(reason) || attachmentType?.startsWith("image/")) return "payment_proof";
+  if (/pedido|formulario|enlace/i.test(reason)) return "order_assistance";
+  return "customer_help";
+}
+
 export async function flagWholesaleHelpRequest(value: unknown) {
   const normalized = normalizeWholesaleHelpPayload(value);
   if (!normalized.ok) return NextResponse.json({ error: normalized.error }, { status: 422 });
   const body = normalized.data;
+  const liveContext = await findHighLevelHelpContext({ contactId: body.contactId, phone: body.customer.phone });
+  const customerName = body.customer.name === "Cliente WhatsApp"
+    ? liveContext.customerName ?? body.customer.name
+    : body.customer.name;
+  const reason = body.reason === genericHelpReason ? liveContext.reason ?? body.reason : body.reason;
+  const attachmentUrl = body.attachmentUrl ?? liveContext.attachmentUrl;
+  const attachmentType = body.attachmentType ?? liveContext.attachmentType;
   const supabase = createAdminClient();
   const sourceReference = body.sourceEventId ? `ghl:wholesale-help:${body.sourceEventId}` : null;
   const identityKey = customerIdentityKey("wholesale", {
     businessName: body.customer.businessName,
-    name: body.customer.name,
+    name: customerName,
     phone: body.customer.phone,
   });
 
@@ -39,20 +56,41 @@ export async function flagWholesaleHelpRequest(value: unknown) {
     if (duplicate) return NextResponse.json({ ok: true, ...duplicate, adjusted: false, duplicate: true });
   }
 
-  const { data: existingCustomer, error: lookupError } = await supabase
+  const normalizedPhone = normalizedWholesalePhone(body.customer.phone);
+  const resolvedContactId = body.contactId ?? liveContext.contactId;
+  const { data: contactCustomer, error: contactLookupError } = resolvedContactId
+    ? await supabase.from("customers").select("id,name,business_name,address,neighborhood,city,route_id,ghl_contact_id,identity_key").eq("customer_type", "wholesale").eq("ghl_contact_id", resolvedContactId).maybeSingle()
+    : { data: null, error: null };
+  if (contactLookupError) return NextResponse.json({ error: "Could not find wholesale CRM contact" }, { status: 500 });
+  const { data: aliases, error: aliasError } = normalizedPhone
+    ? await supabase.from("customer_phone_aliases").select("customer_id").eq("normalized_phone", normalizedPhone)
+    : { data: [], error: null };
+  if (aliasError) return NextResponse.json({ error: "Could not find wholesale customer phone" }, { status: 500 });
+  const aliasCustomerIds = [...new Set((aliases ?? []).map((alias) => alias.customer_id))];
+  const { data: phoneCustomers, error: phoneLookupError } = aliasCustomerIds.length
+    ? await supabase.from("customers").select("id,name,business_name,address,neighborhood,city,route_id,ghl_contact_id,identity_key").eq("customer_type", "wholesale").in("id", aliasCustomerIds)
+    : { data: [], error: null };
+  if (phoneLookupError) return NextResponse.json({ error: "Could not find wholesale customer phone" }, { status: 500 });
+  const preferredPhoneCustomer = (phoneCustomers ?? []).find((candidate) => candidate.ghl_contact_id === (body.contactId ?? liveContext.contactId))
+    ?? (phoneCustomers ?? []).find((candidate) => candidate.name !== "Cliente WhatsApp" && Boolean(candidate.business_name))
+    ?? (phoneCustomers ?? [])[0];
+
+  const { data: identityCustomer, error: lookupError } = await supabase
     .from("customers")
-    .select("id,name,business_name,address,neighborhood,city,route_id")
+    .select("id,name,business_name,address,neighborhood,city,route_id,ghl_contact_id,identity_key")
     .eq("customer_type", "wholesale")
     .eq("identity_key", identityKey)
     .maybeSingle();
   if (lookupError) return NextResponse.json({ error: "Could not find wholesale customer" }, { status: 500 });
+  const existingCustomer = contactCustomer ?? preferredPhoneCustomer ?? identityCustomer;
 
   const customerValues = {
-    name: existingCustomer && body.customer.name === "Cliente WhatsApp" ? existingCustomer.name : body.customer.name,
-    business_name: body.customer.businessName ?? existingCustomer?.business_name ?? null,
+    name: customerName === "Cliente WhatsApp" && existingCustomer ? existingCustomer.name : customerName,
+    business_name: body.customer.businessName ?? liveContext.businessName ?? existingCustomer?.business_name ?? null,
     address: body.customer.address ?? existingCustomer?.address ?? null,
     neighborhood: body.customer.neighborhood ?? existingCustomer?.neighborhood ?? null,
     city: body.customer.city ?? existingCustomer?.city ?? "Barranquilla",
+    ghl_contact_id: resolvedContactId ?? existingCustomer?.ghl_contact_id ?? null,
   };
   const customerResult = existingCustomer
     ? await supabase.from("customers").update(customerValues).eq("id", existingCustomer.id).select("id,name,business_name,address,route_id").single()
@@ -62,15 +100,15 @@ export async function flagWholesaleHelpRequest(value: unknown) {
 
   const sourcePayload = {
     source: "agent",
-    locationId: body.locationId ?? null,
-    contactId: body.contactId ?? null,
-    conversationId: body.conversationId ?? null,
+    locationId: body.locationId ?? liveContext.locationId ?? null,
+    contactId: body.contactId ?? liveContext.contactId ?? null,
+    conversationId: body.conversationId ?? liveContext.conversationId ?? null,
     conversationUrl: body.conversationUrl ?? null,
     sourceEventId: body.sourceEventId ?? null,
-    helpReason: body.reason,
-    helpCategory: /comprobante|soporte|recibo|pago/i.test(body.reason) ? "payment_proof" : "customer_help",
-    attachmentUrl: body.attachmentUrl ?? null,
-    attachmentType: body.attachmentType ?? null,
+    helpReason: reason,
+    helpCategory: helpCategory(reason, attachmentType),
+    attachmentUrl: attachmentUrl ?? null,
+    attachmentType: attachmentType ?? null,
     helpWithoutForm: true,
   };
   // La solicitud de ayuda siempre vive en una fila independiente y sin
@@ -86,7 +124,7 @@ export async function flagWholesaleHelpRequest(value: unknown) {
     status: "incident",
     fulfillment_type: "delivery",
     delivery_address: customer.address,
-    notes: body.reason,
+    notes: reason,
   }).select("id,order_number,total").single();
   if (result.error || !result.data) return NextResponse.json({ error: "Could not register wholesale help request" }, { status: 500 });
 

@@ -46,6 +46,17 @@ export type HighLevelConversationLookup =
   | { ok: true; found: false; context?: HighLevelContext }
   | { ok: false; found: false; message: string };
 
+export type HighLevelHelpContext = {
+  contactId?: string;
+  locationId?: string;
+  conversationId?: string;
+  customerName?: string;
+  businessName?: string;
+  reason?: string;
+  attachmentUrl?: string;
+  attachmentType?: string;
+};
+
 export type WholesalePipelineStage =
   | "order_placed"
   | "preparing"
@@ -210,6 +221,71 @@ export async function findHighLevelConversationByPhone(phone: string): Promise<H
       found: false,
       message: error instanceof Error ? error.message : "No se pudo consultar la conversación de Orbita.",
     };
+  }
+}
+
+export async function findHighLevelHelpContext(input: { contactId?: string; phone: string }): Promise<HighLevelHelpContext> {
+  const token = process.env.GHL_PRIVATE_INTEGRATION_TOKEN?.trim();
+  const locationId = process.env.GHL_LOCATION_ID?.trim();
+  if (!token || !locationId) return {};
+
+  try {
+    let contactId = input.contactId?.trim();
+    if (!contactId) {
+      const found = await findHighLevelConversationByPhone(input.phone);
+      if (found.ok) contactId = found.context?.contactId;
+    }
+    if (!contactId) return { locationId };
+
+    const [contactResult, conversationResult] = await Promise.all([
+      ghlFetch<{ contact?: { firstName?: string; lastName?: string; name?: string; companyName?: string } }>(
+        `/contacts/${encodeURIComponent(contactId)}`,
+        token,
+      ),
+      ghlFetch<{ conversations?: Array<{ id?: string }> }>(
+        `/conversations/search?${new URLSearchParams({ locationId, contactId, sort: "desc", limit: "5" })}`,
+        token,
+        { headers: { Version: "v3" } },
+      ),
+    ]);
+    const contact = contactResult.contact;
+    const customerName = contact?.name?.trim()
+      || [contact?.firstName, contact?.lastName].filter(Boolean).join(" ").trim()
+      || undefined;
+    const conversationId = conversationResult.conversations?.find((conversation) => conversation.id)?.id;
+    if (!conversationId) return { contactId, locationId, customerName, businessName: contact?.companyName?.trim() || undefined };
+
+    const messageResult = await ghlFetch<{
+      messages?: { messages?: Array<{ body?: string; direction?: string; dateAdded?: string; attachments?: string[]; contentType?: string }> };
+    }>(
+      `/conversations/${encodeURIComponent(conversationId)}/messages?limit=20`,
+      token,
+    );
+    const messages = messageResult.messages?.messages ?? [];
+    const inbound = messages.find((message) => message.direction === "inbound");
+    const inboundAt = inbound?.dateAdded ? Date.parse(inbound.dateAdded) : 0;
+    const explanatoryReply = messages.find((message) => (
+      message.direction === "outbound"
+      && typeof message.body === "string"
+      && message.body.trim().length > 8
+      && (!inboundAt || !message.dateAdded || Date.parse(message.dateAdded) >= inboundAt)
+      && /equipo|revis|no puedo confirmar|ayud|comunicar/i.test(message.body)
+    ));
+    const inboundText = inbound?.body && !/^>[A-Z_]+<$/i.test(inbound.body.trim()) ? inbound.body.trim() : undefined;
+    const attachmentUrl = inbound?.attachments?.find((attachment) => /^https:\/\//i.test(attachment));
+
+    return {
+      contactId,
+      locationId,
+      conversationId,
+      customerName,
+      businessName: contact?.companyName?.trim() || undefined,
+      reason: explanatoryReply?.body?.trim() || inboundText,
+      attachmentUrl,
+      attachmentType: inbound?.contentType,
+    };
+  } catch {
+    return { contactId: input.contactId, locationId };
   }
 }
 

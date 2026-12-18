@@ -3309,6 +3309,28 @@ a {
   letter-spacing: 0.02em;
 }
 
+.orders-app .help-request-kind,
+.orders-app .help-request-reason {
+  display: block;
+  max-width: 250px;
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orders-app .help-request-kind {
+  color: #8a5100;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.orders-app .help-request-reason {
+  color: var(--subtle);
+  font-size: 10px;
+  font-weight: 600;
+}
+
 .orders-app .matrix-row-actions .conversation-link {
   width: 24px;
   height: 24px;

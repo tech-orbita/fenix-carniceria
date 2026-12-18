@@ -32,6 +32,12 @@ function externalUrlList(value: unknown) {
   }))];
 }
 
+function helpCategory(value: unknown): Order["helpCategory"] {
+  return value === "payment_proof" || value === "return_adjustment" || value === "delivery_request" || value === "order_assistance" || value === "customer_help"
+    ? value
+    : undefined;
+}
+
 const dashboardPageSize = 100;
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ demo?: string; page?: string; routes?: string | string[] }> }) {
   const { demo, page: rawPage, routes: rawRoutes } = await searchParams;
@@ -112,6 +118,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       payload_conversation_id:source_payload->>conversationId,
       payload_conversation_url:source_payload->>conversationUrl,
       help_without_order:source_payload->>helpWithoutOrder,
+      help_category:source_payload->>helpCategory,
+      help_reason:source_payload->>helpReason,
       help_attachment_url:source_payload->>attachmentUrl,
       help_attachment_urls:source_payload->attachmentUrls,
       test_submission:source_payload->>test_submission,
@@ -248,6 +256,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             conversationUrl: row.form_conversation_url ?? row.payload_conversation_url ?? undefined,
           },
           helpRequest: row.help_without_order === "true",
+          helpCategory: helpCategory(row.help_category),
+          helpReason: row.help_reason ?? undefined,
           helpAttachmentUrl: canSeeOrderPayments ? helpAttachmentUrls[0] : undefined,
           helpAttachmentUrls: canSeeOrderPayments ? helpAttachmentUrls : undefined,
           isTest,
