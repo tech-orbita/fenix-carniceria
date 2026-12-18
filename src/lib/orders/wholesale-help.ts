@@ -63,7 +63,7 @@ export async function flagWholesaleHelpRequest(value: unknown) {
     : { data: null, error: null };
   if (contactLookupError) return NextResponse.json({ error: "Could not find wholesale CRM contact" }, { status: 500 });
   const { data: aliases, error: aliasError } = normalizedPhone
-    ? await supabase.from("customer_phone_aliases").select("customer_id").eq("normalized_phone", normalizedPhone)
+    ? await supabase.from("wholesale_customer_phone_aliases").select("customer_id").eq("normalized_phone", normalizedPhone)
     : { data: [], error: null };
   if (aliasError) return NextResponse.json({ error: "Could not find wholesale customer phone" }, { status: 500 });
   const aliasCustomerIds = [...new Set((aliases ?? []).map((alias) => alias.customer_id))];
