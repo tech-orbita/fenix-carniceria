@@ -5400,6 +5400,14 @@ a {
   padding: clamp(4px, 0.7vw, 8px);
 }
 
+.orders-app.is-table-focused .dashboard-content:has(.wholesale-workspace) {
+  padding-top: 2px;
+}
+
+.orders-app.is-table-focused .wholesale-workspace {
+  flex: 1 1 auto;
+}
+
 .orders-app .dashboard-content:has(.wholesale-workspace) .dashboard-topbar {
   min-height: 34px;
   gap: 6px;
@@ -5667,6 +5675,9 @@ a {
 .form-intake-alerts article { display: grid; gap: 4px; padding: 12px; border: 1px solid #ead99f; border-radius: 10px; background: #fff; }
 .form-intake-alerts article span, .form-intake-alerts article small { color: #665b3d; }
 .form-intake-alerts article p { margin: 4px 0 0; font-size: 13px; }
+.form-intake-alerts .form-alert-actions { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.form-intake-alerts .form-alert-actions a,
+.form-intake-alerts .form-alert-actions button { width: 30px; height: 30px; min-width: 30px; }
 .form-intake-alert-error { margin: 0 0 10px; color: #a3261f; font-weight: 700; }
 
 @media (max-width: 760px) {

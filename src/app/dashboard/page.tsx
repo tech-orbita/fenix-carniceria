@@ -253,16 +253,17 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         };
       });
 
-  const formSubmissionAlerts: FormSubmissionAlert[] = (formAlertRows ?? []).map((row) => {
+  const formSubmissionAlerts: FormSubmissionAlert[] = (formAlertRows ?? []).flatMap((row) => {
     const payload = row.payload && typeof row.payload === "object" && !Array.isArray(row.payload) ? row.payload as Record<string, unknown> : {};
-    return {
+    if (["resolved", "dismissed", "duplicate_retry"].includes(String(payload.review_resolution ?? ""))) return [];
+    return [{
       id: row.id,
       formType: row.form_type,
       submittedAt: row.submitted_at,
       businessName: typeof payload.business_name === "string" ? payload.business_name : undefined,
       phone: typeof payload.phone === "string" ? payload.phone : undefined,
       errorMessage: row.error_message || "El formulario requiere revisión.",
-    };
+    }];
   });
 
   return <OrdersPanel formAlertsError={formAlertsError ? "No se pudieron consultar las alertas de formularios." : undefined} formSubmissionAlerts={formSubmissionAlerts} hasMoreOrders={hasMoreOrders} initialOrders={orders} loadedOrderPages={page} retailCatalog={retailCatalog} serverRouteFilter={requestedRoutes} viewer={viewer} loadError={loadOrdersError ? "No se pudieron cargar los pedidos. Intenta nuevamente." : undefined} />;

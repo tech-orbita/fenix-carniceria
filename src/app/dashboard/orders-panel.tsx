@@ -15,7 +15,7 @@ import { formatWholesaleDisplayLines } from "@/lib/orders/wholesale-lines";
 import { unassignedWholesaleRoute, wholesaleRouteLabel, wholesaleRouteRank, wholesaleRoutes } from "@/lib/orders/wholesale-routes";
 import { highLevelConversationUrl as highLevelAppConversationUrl, safeHighLevelConversationUrl } from "@/lib/orders/highlevel-conversation-url";
 
-import { convertRetailHelpToNewOrder, createManualRetailOrder, createManualWholesaleOrder, deleteRetailOrder, deleteWholesaleOrder, findWholesaleCustomer, resolveOrderHelp, restoreWholesaleOrder, scheduleRetailOrder, scheduleWholesaleOrder, sendRetailPaymentSummary, setWholesaleProductPrepared, updateOrderDetails, updateOrderPaymentStatus, updateOrderStatus, updateWholesalePayment, updateWholesaleRoute, updateWholesaleTable } from "./actions";
+import { closeFormSubmissionAlert, convertRetailHelpToNewOrder, createManualRetailOrder, createManualWholesaleOrder, deleteRetailOrder, deleteWholesaleOrder, findWholesaleCustomer, resolveOrderHelp, restoreWholesaleOrder, scheduleRetailOrder, scheduleWholesaleOrder, sendRetailPaymentSummary, setWholesaleProductPrepared, updateOrderDetails, updateOrderPaymentStatus, updateOrderStatus, updateWholesalePayment, updateWholesaleRoute, updateWholesaleTable } from "./actions";
 import { addDays, bogotaDay, dateTime, dayLabel, Icon, phaseLabels, phaseStatus } from "./panel-shared";
 import type { OperationalPhase } from "./panel-shared";
 import { RetailPanel } from "./retail-panel";
@@ -544,7 +544,7 @@ type SavedWholesaleRow = {
   items: Order["items"];
 };
 
-function WholesaleOrdersTable({ formAlertsError, formSubmissionAlerts, hasMoreOrders, isAdmin, loadedOrderPages, orders: allOrders, pendingId, serverRouteFilter, onRowsSaved, onStatusChange }: { formAlertsError?: string; formSubmissionAlerts: FormSubmissionAlert[]; hasMoreOrders: boolean; isAdmin: boolean; loadedOrderPages: number; orders: Order[]; pendingId?: string; serverRouteFilter: string[]; onRowsSaved: (rows: SavedWholesaleRow[]) => void; onStatusChange: (order: Order, phase: OperationalPhase) => void }) {
+function WholesaleOrdersTable({ focused, formAlertsError, formSubmissionAlerts, hasMoreOrders, isAdmin, loadedOrderPages, orders: allOrders, pendingId, serverRouteFilter, onResolveHelp, onRowsSaved, onStatusChange, onToggleFocus }: { focused: boolean; formAlertsError?: string; formSubmissionAlerts: FormSubmissionAlert[]; hasMoreOrders: boolean; isAdmin: boolean; loadedOrderPages: number; orders: Order[]; pendingId?: string; serverRouteFilter: string[]; onResolveHelp: (order: Order) => void; onRowsSaved: (rows: SavedWholesaleRow[]) => void; onStatusChange: (order: Order, phase: OperationalPhase) => void; onToggleFocus: () => void }) {
   const router = useRouter();
   const matrixScrollRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
@@ -567,6 +567,8 @@ function WholesaleOrdersTable({ formAlertsError, formSubmissionAlerts, hasMoreOr
   const [deletingId, setDeletingId] = useState<string>();
   const [preparedPendingKey, setPreparedPendingKey] = useState<string>();
   const [preparedOverrides, setPreparedOverrides] = useState<Record<string, boolean>>({});
+  const [hiddenFormAlertIds, setHiddenFormAlertIds] = useState<string[]>([]);
+  const [formAlertPendingId, setFormAlertPendingId] = useState<string>();
   const [draftRows, setDraftRows] = useState<Record<string, { routeName: string; notes: string; quantities: Record<string, string> }>>({});
   const searchTerms = useMemo(() => searchText(query).split(/[\s\-()+]+/).filter(Boolean), [query]);
   // "Hoy" se recalcula en cada refresco para que el panel avance solo al cambiar el día.
@@ -607,7 +609,8 @@ function WholesaleOrdersTable({ formAlertsError, formSubmissionAlerts, hasMoreOr
   const orders = useMemo(() => baseOrders.map((order) => routeOverrides[order.id]
     ? { ...order, route: routeOverrides[order.id] }
     : order), [baseOrders, routeOverrides]);
-  const helpCount = chatHelpRequests.length + formSubmissionAlerts.length;
+  const visibleFormAlerts = formSubmissionAlerts.filter((alert) => !hiddenFormAlertIds.includes(alert.id));
+  const helpCount = chatHelpRequests.length + visibleFormAlerts.length;
   const dispatchedCount = dispatchedOrders.length;
   const deletedCount = deletedOrders.length;
   const orderCount = openOrders.length;
@@ -807,10 +810,21 @@ function WholesaleOrdersTable({ formAlertsError, formSubmissionAlerts, hasMoreOr
     if (!result.ok) setPreparedOverrides((values) => ({ ...values, [key]: current }));
     else router.refresh();
   };
+  const closeFormAlert = async (alert: FormSubmissionAlert, resolution: "resolved" | "dismissed") => {
+    setFormAlertPendingId(alert.id);
+    setEditNotice(undefined);
+    const result = await closeFormSubmissionAlert(alert.id, resolution);
+    setFormAlertPendingId(undefined);
+    setEditNotice(result.message);
+    if (result.ok) {
+      setHiddenFormAlertIds((current) => [...current, alert.id]);
+      router.refresh();
+    }
+  };
   if (view === "wallet" && isAdmin) return <><div className="wholesale-tabs"><button onClick={() => setView("orders")} type="button">Pedidos</button><button aria-current="page" type="button">Cartera</button></div><WholesaleWallet orders={allOrders.filter((order) => !order.deletedAt)} /></>;
   return (
     <>
-    {isAdmin && <div className="wholesale-tabs"><button aria-current="page" type="button">Pedidos</button><button onClick={() => setView("wallet")} type="button">Cartera</button></div>}
+    {isAdmin && !focused && <div className="wholesale-tabs"><button aria-current="page" type="button">Pedidos</button><button onClick={() => setView("wallet")} type="button">Cartera</button></div>}
     <section className="wholesale-workspace">
       <div className="section-toolbar">
         <div className="table-filters">
@@ -837,6 +851,7 @@ function WholesaleOrdersTable({ formAlertsError, formSubmissionAlerts, hasMoreOr
           {hasFilters && <button className="clear-filters" onClick={clearFilters} type="button">Limpiar filtros</button>}
         </div>
         <div className="toolbar-actions">
+          <button aria-label={focused ? "Mostrar menú superior" : "Ocultar menú superior y ampliar tabla"} aria-pressed={focused} className="outline-action icon-only-action focus-table-action" onClick={onToggleFocus} title={focused ? "Mostrar menú" : "Ampliar tabla"} type="button"><span aria-hidden="true">{focused ? "↓" : "↑"}</span></button>
           {!editing && <button className="primary-action add-order-action" onClick={() => setCreatingOrder((current) => !current)} type="button">{creatingOrder ? "Cerrar pedido" : "+ Agregar pedido"}</button>}
           <button aria-pressed={!showInfoColumns} className="outline-action" onClick={() => setShowInfoColumns((current) => !current)} type="button">{showInfoColumns ? "Ocultar datos" : "Mostrar datos"}</button>
           {editing ? <>
@@ -850,10 +865,10 @@ function WholesaleOrdersTable({ formAlertsError, formSubmissionAlerts, hasMoreOr
       </div>
       {creatingOrder && <ManualWholesaleOrderForm onClose={() => setCreatingOrder(false)} orders={allOrders} />}
       {editNotice && <div className="table-edit-notice" role="status">{editNotice}</div>}
-      {listMode === "help" && (formAlertsError || formSubmissionAlerts.length > 0) ? <section aria-label="Formularios que requieren ayuda" className="form-intake-alerts">
+      {listMode === "help" && (formAlertsError || visibleFormAlerts.length > 0) ? <section aria-label="Formularios que requieren ayuda" className="form-intake-alerts">
         <header><div><span>Formularios del sistema</span><h2>Ingresos que requieren revisión</h2></div><Link href="/formularios">Ver historial completo</Link></header>
         {formAlertsError ? <p className="form-intake-alert-error" role="alert">{formAlertsError}</p> : null}
-        <div>{formSubmissionAlerts.map((alert) => <article key={alert.id}><strong>{alert.formType === "wholesale_registration" ? "Registro mayorista" : alert.formType === "wholesale_payment" ? "Comprobante de pago" : "Pedido mayorista"}</strong><span>{alert.businessName || "Cliente sin identificar"}{alert.phone ? ` · ${alert.phone}` : ""}</span><small>{dateTime.format(new Date(alert.submittedAt))}</small><p>{alert.errorMessage}</p></article>)}</div>
+        <div>{visibleFormAlerts.map((alert) => <article key={alert.id}><strong>{alert.formType === "wholesale_registration" ? "Registro mayorista" : alert.formType === "wholesale_payment" ? "Comprobante de pago" : "Pedido mayorista"}</strong><span>{alert.businessName || "Cliente sin identificar"}{alert.phone ? ` · ${alert.phone}` : ""}</span><small>{dateTime.format(new Date(alert.submittedAt))}</small><p>{alert.errorMessage}</p><div className="form-alert-actions">{alert.phone && <a aria-label={`Abrir conversación de ${alert.businessName || alert.phone}`} className="row-icon-action tooltip-icon-action" data-tooltip="Abrir conversación" href={`/api/conversation/form-submission/${alert.id}`} rel="noreferrer" target="_blank"><Icon name="chat" /></a>}<button aria-label="Marcar como solucionado" className="dispatch-action is-done row-icon-action tooltip-icon-action" data-tooltip="Solucionado" disabled={formAlertPendingId === alert.id} onClick={() => void closeFormAlert(alert, "resolved")} type="button"><Icon name="check" /></button><button aria-label="Retirar de Requiere ayuda" className="delete-order-action row-icon-action tooltip-icon-action" data-tooltip="Eliminar alerta" disabled={formAlertPendingId === alert.id} onClick={() => void closeFormAlert(alert, "dismissed")} type="button"><Icon name="trash" /></button></div></article>)}</div>
       </section> : null}
       <div className="matrix-scroll-shell">
         <p className="matrix-scroll-hint">Desplázate arriba o abajo para recorrer pedidos y hacia los lados para ver todos los cortes.</p>
@@ -872,7 +887,7 @@ function WholesaleOrdersTable({ formAlertsError, formSubmissionAlerts, hasMoreOr
           <tbody>
             {visibleOrders.map((order) => <tr className={isClosed(order) ? "is-dispatched" : undefined} key={order.id}>
               <th scope="row"><div className="matrix-client"><span><span className="client-heading-line" title={order.businessName && order.businessName !== order.customer ? order.businessName : order.customer}><strong>{order.businessName && order.businessName !== order.customer ? order.businessName : order.customer}</strong>{order.isTest ? <em className="test-order-badge">Prueba</em> : null}</span><small className="client-order-number">Pedido {order.orderNumber}</small></span><div className="matrix-row-actions"><ConversationLink order={order} /><FormSubmissionAction order={order} />{isAdmin && safeExternalUrl(order.formData?.payment_proof) && <a aria-label={`Abrir comprobante de ${order.orderNumber}`} className="payment-proof-link row-icon-action tooltip-icon-action" data-tooltip="Comprobante adjunto" href={safeExternalUrl(order.formData?.payment_proof)} rel="noreferrer" target="_blank"><Icon name="receipt" /><span className="sr-only">Ver comprobante adjunto</span></a>}{isAdmin && safeExternalUrl(order.helpAttachmentUrl) && <a aria-label={`Abrir archivo recibido de ${order.orderNumber}`} className="payment-proof-link row-icon-action tooltip-icon-action" data-tooltip="Revisar comprobante de pago" href={safeExternalUrl(order.helpAttachmentUrl)} rel="noreferrer" target="_blank"><Icon name="receipt" /><span className="sr-only">Revisar comprobante de pago</span></a>}{isHelpWithoutOrder(order)
-                ? <span className="no-order-badge">Sin pedido</span>
+                ? <><button aria-label="Marcar solicitud como solucionada" className="dispatch-action is-done row-icon-action tooltip-icon-action" data-tooltip="Solucionado" disabled={pendingId === order.id || editing} onClick={() => onResolveHelp(order)} type="button"><Icon name="check" /></button><span className="no-order-badge">Sin pedido</span></>
                 : isClosed(order)
                   ? <button aria-label="Volver a pedidos pendientes" className="dispatch-action is-done row-icon-action tooltip-icon-action" data-tooltip="Volver a pedidos" disabled={pendingId === order.id || editing || Boolean(order.deletedAt)} onClick={() => onStatusChange(order, "new")} type="button">{pendingId === order.id ? "…" : <Icon name="undo" />}<span className="sr-only">Volver a pedidos pendientes</span></button>
                   : <>
@@ -923,6 +938,7 @@ export function OrdersPanel({ formAlertsError, formSubmissionAlerts = [], hasMor
   const [selectedType, setActiveType] = useState<CustomerType>("wholesale");
   const activeType = assignedType ?? selectedType;
   const [pendingId, setPendingId] = useState<string>();
+  const [tableFocused, setTableFocused] = useState(false);
   const [notice, setNotice] = useState<string | undefined>(loadError);
   const wholesale = orders.filter((order) => order.customerType === "wholesale");
   // Los mayoristas conservan sus eliminados para la vista de papelera. Minoristas
@@ -1046,8 +1062,8 @@ export function OrdersPanel({ formAlertsError, formSubmissionAlerts = [], hasMor
   };
 
   return (
-    <div className="orders-app"><main className="dashboard-content">
-      <div className="dashboard-topbar">
+    <div className={tableFocused ? "orders-app is-table-focused" : "orders-app"}><main className="dashboard-content">
+      {!tableFocused && <div className="dashboard-topbar">
         {!assignedType && <section aria-label="Tipo de cliente" className="segment-switch"><button aria-pressed={activeType === "wholesale"} onClick={() => { setActiveType("wholesale"); setNotice(undefined); }} type="button"><Icon name="truck" /><strong>Mayoristas</strong><b>{wholesaleTodayCount}</b></button><button aria-pressed={activeType === "retail"} onClick={() => { setActiveType("retail"); setNotice(undefined); }} type="button"><Icon name="shop" /><strong>Minoristas</strong><b>{retailTodayCount}</b></button></section>}
         {viewer && <div className="session-bar">
           <div className="session-identity" title={viewer.email}>
@@ -1062,15 +1078,15 @@ export function OrdersPanel({ formAlertsError, formSubmissionAlerts = [], hasMor
             <form action={signOut}><button type="submit">Salir</button></form>
           </nav>
         </div>}
-      </div>
+      </div>}
       {notice && <div className="operation-notice" role="status">{notice}</div>}
-      {activeType === "wholesale" ? <WholesaleOrdersTable formAlertsError={formAlertsError} formSubmissionAlerts={formSubmissionAlerts} hasMoreOrders={hasMoreOrders} isAdmin={viewer?.role === "admin"} loadedOrderPages={loadedOrderPages} onRowsSaved={(savedRows) => setOrders((current) => {
+      {activeType === "wholesale" ? <WholesaleOrdersTable focused={tableFocused} formAlertsError={formAlertsError} formSubmissionAlerts={formSubmissionAlerts} hasMoreOrders={hasMoreOrders} isAdmin={viewer?.role === "admin"} loadedOrderPages={loadedOrderPages} onResolveHelp={(order) => void resolveHelp(order)} onRowsSaved={(savedRows) => setOrders((current) => {
         const updates = new Map(savedRows.map((row) => [row.orderId, row]));
         return current.map((order) => {
           const saved = updates.get(order.id);
           return saved ? { ...order, route: saved.routeName, notes: saved.notes, items: saved.items } : order;
         });
-      })} onStatusChange={(order, phase) => void moveOrder(order, phase)} orders={wholesale} pendingId={pendingId} serverRouteFilter={serverRouteFilter} /> : <RetailPanel catalog={retailCatalog} onAdvance={(order) => void advanceRetailOrder(order)} onConvertHelpToNew={(order) => void convertHelpToNew(order)} onCreate={addRetailOrder} onDelete={(order) => void removeRetailOrder(order)} onMove={(order, phase) => void moveOrder(order, phase)} onPaymentChange={(order, status) => void changePaymentStatus(order, status)} onResolveHelp={(order) => void resolveHelp(order)} onSave={saveOrder} onSendBill={(order) => void sendBill(order)} orders={retail} pendingId={pendingId} />}
+      })} onStatusChange={(order, phase) => void moveOrder(order, phase)} onToggleFocus={() => setTableFocused((current) => !current)} orders={wholesale} pendingId={pendingId} serverRouteFilter={serverRouteFilter} /> : <RetailPanel catalog={retailCatalog} onAdvance={(order) => void advanceRetailOrder(order)} onConvertHelpToNew={(order) => void convertHelpToNew(order)} onCreate={addRetailOrder} onDelete={(order) => void removeRetailOrder(order)} onMove={(order, phase) => void moveOrder(order, phase)} onPaymentChange={(order, status) => void changePaymentStatus(order, status)} onResolveHelp={(order) => void resolveHelp(order)} onSave={saveOrder} onSendBill={(order) => void sendBill(order)} orders={retail} pendingId={pendingId} />}
     </main></div>
   );
 }

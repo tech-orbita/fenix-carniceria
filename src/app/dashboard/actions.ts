@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { requireViewer } from "@/lib/auth/viewer";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { catalogProductFor, normalizeProductName, normalizeWholesaleUnit, parseOrderText, toKilograms, UNSPECIFIED_WHOLESALE_UNIT } from "@/lib/orders/product-parser";
 import { retailBillMessage, retailDispatchMessage } from "@/lib/orders/retail-bill";
 import { loadRetailCatalog } from "@/lib/orders/retail-agent";
@@ -225,6 +226,50 @@ export async function resolveOrderHelp(orderId: string) {
     ok: true as const,
     status,
     message: synced.ok ? "Caso solucionado y devuelto a su estado anterior." : `Caso solucionado, pero no se pudo mover el pipeline: ${synced.message}`,
+  };
+}
+
+export async function closeFormSubmissionAlert(submissionId: string, resolution: "resolved" | "dismissed") {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(submissionId)) {
+    return { ok: false as const, message: "Alerta inválida." };
+  }
+
+  const viewer = await requireViewer();
+  if (viewer.customerType === "retail") {
+    return { ok: false as const, message: "No tienes acceso a las alertas mayoristas." };
+  }
+
+  const admin = createAdminClient();
+  const { data: submission, error: readError } = await admin
+    .from("form_submissions")
+    .select("payload")
+    .eq("id", submissionId)
+    .maybeSingle();
+  if (readError || !submission) {
+    return { ok: false as const, message: "La alerta ya no existe." };
+  }
+
+  const payload = submission.payload && typeof submission.payload === "object" && !Array.isArray(submission.payload)
+    ? submission.payload as Record<string, unknown>
+    : {};
+  const { error } = await admin
+    .from("form_submissions")
+    .update({
+      payload: {
+        ...payload,
+        review_resolution: resolution,
+        review_resolved_at: new Date().toISOString(),
+        review_resolved_by: viewer.userId,
+      },
+    })
+    .eq("id", submissionId);
+  if (error) return { ok: false as const, message: "No se pudo cerrar la alerta." };
+
+  revalidatePath("/dashboard");
+  revalidatePath("/formularios");
+  return {
+    ok: true as const,
+    message: resolution === "resolved" ? "Caso marcado como solucionado." : "Alerta retirada de Requiere ayuda.",
   };
 }
 
