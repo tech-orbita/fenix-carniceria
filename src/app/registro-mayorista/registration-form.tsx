@@ -1,11 +1,13 @@
 "use client";
 
+import { useWholesaleAvailability, WholesaleNotice, type WholesaleAvailability } from "../wholesale-availability";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 type Status = { kind: "idle" | "loading" | "success" | "error"; message?: string };
 
-export function RegistrationForm() {
+export function RegistrationForm({ initial }: { initial: WholesaleAvailability }) {
+  const { closed, notice } = useWholesaleAvailability(initial);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -49,14 +51,18 @@ export function RegistrationForm() {
         <span aria-hidden="true">✓</span>
         <h2>¡Listo! Ya recibimos tus datos</h2>
         <p>{status.message}</p>
-        <p className="registration-success-note">Ya puedes hacer tu pedido con el teléfono que acabas de registrar.</p>
-        <Link className="registration-success-order" href="/pedido-mayorista">Ir al formulario de pedidos <span aria-hidden="true">→</span></Link>
+        <WholesaleNotice message={notice} />
+        {!closed && <>
+          <p className="registration-success-note">Ya puedes hacer tu pedido con el teléfono que acabas de registrar.</p>
+          <Link className="registration-success-order" href="/pedido-mayorista">Ir al formulario de pedidos <span aria-hidden="true">→</span></Link>
+        </>}
       </section>
     );
   }
 
   return (
     <form className="registration-form" onSubmit={submit}>
+      <WholesaleNotice message={notice} />
       <div className="registration-section-heading">
         <span>01</span><div><h2>Datos del titular</h2><p>La persona con quien coordinaremos pedidos y entregas.</p></div>
       </div>

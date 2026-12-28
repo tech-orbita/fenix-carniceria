@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { classifyHighLevelContact, sendHighLevelMessage, syncHighLevelOrderFields, syncWholesalePipeline } from "@/lib/orders/highlevel-pipeline";
+import { isWholesaleVacation, wholesaleHolidayNotice, wholesaleLocalDay, wholesaleWindow } from "@/lib/orders/wholesale-service-day";
 import { wholesaleOrderConfirmationMessage } from "@/lib/orders/wholesale-messages";
 import { customerIdentityKey, normalizedCustomerPhone, normalizedTaxId, normalizedWholesaleBusiness, wholesaleCustomerRouteId } from "@/lib/orders/wholesale-routes";
 import { existingWholesaleCustomerPayload, isExistingWholesaleCustomerOrder } from "@/lib/orders/wholesale-form-customer";
@@ -93,6 +94,17 @@ export async function POST(request: NextRequest) {
 }
 
 export async function ingestOrder(body: IngestBody) {
+  const window = body.customer_type === "wholesale" ? wholesaleWindow() : null;
+  if (window?.closed) return NextResponse.json({ error: window.notice }, { status: 409 });
+  if (window && body.requested_delivery_at) {
+    const requested = body.requested_delivery_at;
+    const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(requested) ? requested + "T12:00:00-05:00" : requested);
+    if (Number.isNaN(date.getTime())) return NextResponse.json({ error: "Fecha inválida." }, { status: 422 });
+    if (isWholesaleVacation(wholesaleLocalDay(date))) {
+      return NextResponse.json({ error: wholesaleHolidayNotice }, { status: 409 });
+    }
+    body = { ...body, requested_delivery_at: date.toISOString() };
+  }
   const supabase = createAdminClient();
   const identityKey = customerIdentityKey(body.customer_type, {
     businessName: body.customer.business_name,
@@ -236,6 +248,7 @@ export async function ingestOrder(body: IngestBody) {
     .single();
 
   if (orderError || !order) {
+    if (orderError?.code === "PW001") return NextResponse.json({ error: orderError.message }, { status: 409 });
     if (orderError?.code === "23505" && normalizedBody.source_reference) {
       const { data: existingOrder } = await supabase
         .from("orders")
@@ -292,7 +305,7 @@ export async function ingestOrder(body: IngestBody) {
           wholesaleOrderConfirmationMessage({
             customer: normalizedBody.customer.name,
             orderNumber: order.order_number,
-          }),
+          }, window?.notice),
         ),
       ])
     : [
@@ -310,5 +323,6 @@ export async function ingestOrder(body: IngestBody) {
     order_field_synced: orderFields.ok,
     contact_classified: classification.ok,
     confirmation_sent: confirmation.ok,
+    ...(window?.notice && { notice: window.notice }),
   }, { status: 201 });
 }

@@ -9,7 +9,8 @@ import { useRouter } from "next/navigation";
 import { catalogProductFor, isWholesaleCommunicationText, normalizeProductName, UNSPECIFIED_WHOLESALE_UNIT, wholesaleProductCatalog, wholesaleUnitFor } from "@/lib/orders/product-parser";
 import type { RetailCatalogProduct } from "@/lib/orders/retail-normalization";
 import type { WholesaleProduct } from "@/lib/orders/product-parser";
-import { wholesaleDeletedDay, wholesaleServiceDay } from "@/lib/orders/wholesale-service-day";
+import { WholesaleNotice } from "../wholesale-availability";
+import { wholesaleDeletedDay, wholesaleServiceDay, wholesaleWindow } from "@/lib/orders/wholesale-service-day";
 import { changedWholesaleTableRow } from "@/lib/orders/wholesale-table-edit";
 import { formatWholesaleDisplayLines } from "@/lib/orders/wholesale-lines";
 import { unassignedWholesaleRoute, wholesaleRouteLabel, wholesaleRouteRank, wholesaleRoutes } from "@/lib/orders/wholesale-routes";
@@ -573,6 +574,7 @@ function WholesaleOrdersTable({ focused, formAlertsError, formSubmissionAlerts, 
   const searchTerms = useMemo(() => searchText(query).split(/[\s\-()+]+/).filter(Boolean), [query]);
   // "Hoy" se recalcula en cada refresco para que el panel avance solo al cambiar el día.
   const today = bogotaDay.format(new Date());
+  const availability = wholesaleWindow();
   // La bandeja de ayuda es exclusiva para solicitudes originadas en el chat y sin
   // pedido. Los pedidos normales nunca se ocultan por su estado operativo.
   const ordersByServiceDay = useMemo(() => {
@@ -852,7 +854,7 @@ function WholesaleOrdersTable({ focused, formAlertsError, formSubmissionAlerts, 
         </div>
         <div className="toolbar-actions">
           <button aria-label={focused ? "Mostrar menú superior" : "Ocultar menú superior y ampliar tabla"} aria-pressed={focused} className="outline-action icon-only-action focus-table-action" onClick={onToggleFocus} title={focused ? "Mostrar menú" : "Ampliar tabla"} type="button"><span aria-hidden="true">{focused ? "↓" : "↑"}</span></button>
-          {!editing && <button className="primary-action add-order-action" onClick={() => setCreatingOrder((current) => !current)} type="button">{creatingOrder ? "Cerrar pedido" : "+ Agregar pedido"}</button>}
+          {!editing && !availability.closed && <button className="primary-action add-order-action" onClick={() => setCreatingOrder((current) => !current)} type="button">{creatingOrder ? "Cerrar pedido" : "+ Agregar pedido"}</button>}
           <button aria-pressed={!showInfoColumns} className="outline-action" onClick={() => setShowInfoColumns((current) => !current)} type="button">{showInfoColumns ? "Ocultar datos" : "Mostrar datos"}</button>
           {editing ? <>
             {hiddenProducts.length > 0 && <label className="zone-filter"><span className="sr-only">Agregar columna de corte</span><select aria-label="Agregar columna de corte" onChange={(event) => addExtraColumn(event.target.value)} value=""><option value="">+ Agregar corte</option>{hiddenProducts.map((product) => <option key={product.name} value={product.name}>{product.name}</option>)}</select></label>}
@@ -863,7 +865,8 @@ function WholesaleOrdersTable({ focused, formAlertsError, formSubmissionAlerts, 
           <button aria-label="Descargar planilla en Excel" className="outline-action icon-only-action" disabled={!visibleOrders.length} onClick={() => void downloadWholesaleOrders(visibleOrders, visibleProducts, selectedDay, "planilla")} title="Descargar Excel" type="button"><Icon name="download" /></button>
         </div>
       </div>
-      {creatingOrder && <ManualWholesaleOrderForm onClose={() => setCreatingOrder(false)} orders={allOrders} />}
+      <WholesaleNotice message={availability.notice} />
+      {creatingOrder && !availability.closed && <ManualWholesaleOrderForm onClose={() => setCreatingOrder(false)} orders={allOrders} />}
       {editNotice && <div className="table-edit-notice" role="status">{editNotice}</div>}
       {listMode === "help" && (formAlertsError || visibleFormAlerts.length > 0) ? <section aria-label="Formularios que requieren ayuda" className="form-intake-alerts">
         <header><div><span>Formularios del sistema</span><h2>Ingresos que requieren revisión</h2></div><Link href="/formularios">Ver historial completo</Link></header>
@@ -891,8 +894,8 @@ function WholesaleOrdersTable({ focused, formAlertsError, formSubmissionAlerts, 
                 : isClosed(order)
                   ? <button aria-label="Volver a pedidos pendientes" className="dispatch-action is-done row-icon-action tooltip-icon-action" data-tooltip="Volver a pedidos" disabled={pendingId === order.id || editing || Boolean(order.deletedAt)} onClick={() => onStatusChange(order, "new")} type="button">{pendingId === order.id ? "…" : <Icon name="undo" />}<span className="sr-only">Volver a pedidos pendientes</span></button>
                   : <>
-                    <button aria-label="Marcar como despachado" className="dispatch-action row-icon-action tooltip-icon-action" data-tooltip="Despachado" disabled={pendingId === order.id || editing || Boolean(order.deletedAt)} onClick={() => onStatusChange(order, "dispatched")} type="button">{pendingId === order.id ? "…" : <Icon name="truck" />}<span className="sr-only">Marcar como despachado</span></button>
-                    {dayOffset > 0 && <button aria-label="Adelantar pedido a hoy" className="advance-action row-icon-action tooltip-icon-action" data-tooltip="Adelantar a hoy" disabled={saving || editing || Boolean(order.deletedAt)} onClick={() => void advanceOrder(order)} type="button"><Icon name="calendar" /><span className="sr-only">Adelantar pedido a hoy</span></button>}
+                    <button aria-label="Marcar como despachado" className="dispatch-action row-icon-action tooltip-icon-action" data-tooltip="Despachado" disabled={availability.closed || pendingId === order.id || editing || Boolean(order.deletedAt)} onClick={() => onStatusChange(order, "dispatched")} type="button">{pendingId === order.id ? "…" : <Icon name="truck" />}<span className="sr-only">Marcar como despachado</span></button>
+                    {!availability.closed && dayOffset > 0 && <button aria-label="Adelantar pedido a hoy" className="advance-action row-icon-action tooltip-icon-action" data-tooltip="Adelantar a hoy" disabled={saving || editing || Boolean(order.deletedAt)} onClick={() => void advanceOrder(order)} type="button"><Icon name="calendar" /><span className="sr-only">Adelantar pedido a hoy</span></button>}
                   </>}{listMode === "deleted"
                     ? <button aria-label={`Restaurar ${order.orderNumber}`} className="dispatch-action is-done row-icon-action tooltip-icon-action" data-tooltip="Restaurar pedido" disabled={deletingId === order.id || editing} onClick={() => void restoreOrder(order)} type="button">{deletingId === order.id ? "…" : <Icon name="undo" />}<span className="sr-only">Restaurar pedido</span></button>
                     : <button aria-label={`Eliminar ${order.orderNumber}`} className="delete-order-action row-icon-action tooltip-icon-action" data-tooltip="Mover a Eliminados" disabled={deletingId === order.id || editing} onClick={() => void removeOrder(order)} type="button">{deletingId === order.id ? "…" : <Icon name="trash" />}<span className="sr-only">Eliminar pedido</span></button>}</div></div></th>

@@ -1,3 +1,5 @@
+import { connection } from "next/server";
+import { wholesaleWindow } from "@/lib/orders/wholesale-service-day";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -10,15 +12,16 @@ export const metadata: Metadata = {
   description: "Realiza tu pedido mayorista directamente con Fénix Carnes.",
 };
 
-export default function WholesaleOrderPage() {
+export default async function WholesaleOrderPage() {
+  await connection();
   return (
     <main className="wholesale-order-page">
       <div className="wholesale-order-shell">
         <header className="wholesale-order-brand">
           <Image alt="Fénix Carnes" height={120} priority src="/logo-fenix-bn.svg" width={230} />
-          <div><span>Portal mayorista</span><h1>Haz tu pedido directamente</h1><p>Escribe cada producto en una línea y al finalizar recibirás tu número de pedido.</p></div>
+          <div><span>Portal mayorista</span><h1>Pedidos mayoristas</h1></div>
         </header>
-        <WholesaleOrderForm />
+        <WholesaleOrderForm initial={wholesaleWindow()} />
         <footer>Fénix Carnes · Pedido seguro para clientes mayoristas registrados · <Link href="/registro-mayorista">Registrar un negocio nuevo</Link></footer>
       </div>
     </main>

@@ -1,5 +1,19 @@
 @import "tailwindcss";
 
+.wholesale-calendar {
+  margin: 16px auto;
+  padding: 14px 18px;
+  max-width: 78ch;
+  background: #fff4d8;
+  border: 1px solid #d7a94d;
+  border-left: 5px solid #b51a20;
+  border-radius: 10px;
+  color: #462b14;
+  font-size: 1rem;
+  line-height: 1.5;
+  font-weight: 600;
+}
+
 :root {
   --background: #f6f7fb;
   --foreground: #18181b;

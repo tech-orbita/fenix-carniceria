@@ -9,6 +9,7 @@ import { catalogProductFor, normalizeProductName, normalizeWholesaleUnit, parseO
 import { retailBillMessage, retailDispatchMessage } from "@/lib/orders/retail-bill";
 import { loadRetailCatalog } from "@/lib/orders/retail-agent";
 import { normalizeRetailItems, retailHelpOrderText } from "@/lib/orders/retail-normalization";
+import { isWholesaleVacation, wholesaleHolidayNotice, wholesaleWindow } from "@/lib/orders/wholesale-service-day";
 import { wholesaleDispatchMessage } from "@/lib/orders/wholesale-messages";
 import { findHighLevelConversationByPhone, sendHighLevelMessage, sendWholesalePaymentSummary, syncHighLevelOrderFields, syncOrderPipeline, syncWholesalePipeline } from "@/lib/orders/highlevel-pipeline";
 import { customerIdentityKey, wholesaleRoutes } from "@/lib/orders/wholesale-routes";
@@ -83,7 +84,7 @@ export async function updateOrderStatus(orderId: string, status: OrderStatus) {
     .maybeSingle();
 
   if (error || !data) {
-    return { ok: false, message: "No se pudo actualizar el pedido." };
+    return { ok: false, message: error?.code === "PW001" ? error.message : "No se pudo actualizar el pedido." };
   }
 
   const pipelineStage = pipelineStageFor(status);
@@ -421,6 +422,7 @@ export async function updateOrderPaymentStatus(
 }
 
 export async function scheduleWholesaleOrder(orderId: string, deliveryDay: string) {
+  if (isWholesaleVacation(deliveryDay)) return { ok: false, message: wholesaleHolidayNotice };
   if (!/^\d+$/.test(orderId) || !/^\d{4}-\d{2}-\d{2}$/.test(deliveryDay)) {
     return { ok: false, message: "Pedido o fecha inválida." };
   }
@@ -722,6 +724,8 @@ export async function findWholesaleCustomer(businessNameInput: string) {
 }
 
 export async function createManualWholesaleOrder(input: ManualWholesaleOrderInput) {
+  const { closed, notice } = wholesaleWindow();
+  if (closed) return { ok: false as const, message: notice };
   const businessName = input.businessName?.trim();
   const submittedCustomerName = input.customerName?.trim();
   const phone = input.phone?.trim() || null;

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 import { classifyHighLevelContact, findHighLevelConversationByPhone, reportWholesalePaymentProof, sendHighLevelMessage, syncHighLevelOrderFields, syncWholesalePipeline } from "@/lib/orders/highlevel-pipeline";
+import { wholesaleClosedMessage, wholesaleWindow } from "@/lib/orders/wholesale-service-day";
 import { wholesaleOrderConfirmationMessage } from "@/lib/orders/wholesale-messages";
 import { parseOrderTextDetailed } from "@/lib/orders/product-parser";
 import { selectedWholesaleCustomer } from "@/lib/orders/wholesale-customer-lookup";
@@ -70,6 +71,8 @@ function requestFingerprint(request: Request, identity: string) {
 
 export async function POST(request: NextRequest) {
   if (!sameOrigin(request)) return NextResponse.json({ error: "Origen no permitido." }, { status: 403 });
+  const { closed, notice } = wholesaleWindow();
+  if (closed) return NextResponse.json({ error: notice }, { status: 409 });
   if (Number(request.headers.get("content-length") ?? 0) > maxMultipartRequestBytes) {
     return NextResponse.json({ error: "El formulario es demasiado grande." }, { status: 413 });
   }
@@ -299,6 +302,14 @@ export async function POST(request: NextRequest) {
     }
   }
   if (orderError || !created) {
+    if (orderError?.code === "PW001") {
+      await supabase.from("form_submissions").update({
+        status: "failed", integration_status: "not_required", error_message: wholesaleClosedMessage,
+        completed_at: new Date().toISOString(),
+        payload: { ...submissionPayload, review_resolution: "vacation" },
+      }).eq("id", submission.id);
+      return NextResponse.json({ error: wholesaleClosedMessage }, { status: 409 });
+    }
     const diagnostic = orderError?.message?.trim();
     await supabase.from("form_submissions").update({
       status: "failed",
@@ -341,7 +352,7 @@ export async function POST(request: NextRequest) {
     syncWholesalePipeline(context, "order_placed", `${customer.name} · ${created.order_number}`, 0),
     syncHighLevelOrderFields(context, { orderNumber: created.order_number, total: 0 }),
     classifyHighLevelContact(context, "wholesale"),
-    sendHighLevelMessage(context, wholesaleOrderConfirmationMessage({ customer: customer.name, orderNumber: created.order_number })),
+    sendHighLevelMessage(context, wholesaleOrderConfirmationMessage({ customer: customer.name, orderNumber: created.order_number }, notice)),
     paymentProofUrl
       ? reportWholesalePaymentProof(context, paymentProofUrl)
       : Promise.resolve({ ok: !paymentProofIntegrationError, skipped: !paymentProofIntegrationError, message: paymentProofIntegrationError }),
@@ -373,6 +384,7 @@ export async function POST(request: NextRequest) {
 
   return NextResponse.json({
     ok: true,
+    notice,
     orderNumber: created.order_number,
     status: proofResult.error ? "needs_review" : created.order_status,
     needsReview: needsReview || Boolean(proofResult.error),

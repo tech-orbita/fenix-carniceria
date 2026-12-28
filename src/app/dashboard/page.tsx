@@ -1,3 +1,4 @@
+import { wholesaleLocalDay } from "@/lib/orders/wholesale-service-day";
 import { requireViewer } from "@/lib/auth/viewer";
 import { hasSupabaseEnvironment } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -233,7 +234,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           businessName: isTest ? row.test_business_name ?? "Prueba de formulario" : customer?.business_name ?? undefined,
           phone: isTest ? row.test_customer_phone ?? "Sin teléfono" : customer?.phone ?? "Sin teléfono",
           receivedAt: row.received_at,
-          deliveryDate: row.requested_delivery_at?.slice(0, 10) ?? "Sin fecha",
+          deliveryDate: row.customer_type === "wholesale" && row.requested_delivery_at
+            ? wholesaleLocalDay(new Date(row.requested_delivery_at))
+            : row.requested_delivery_at?.slice(0, 10) ?? "Sin fecha",
           fulfillment: row.fulfillment_type,
           address: storedAddress ?? "Sin dirección",
           // La clasificación pertenece al cliente. Usarla como fuente principal

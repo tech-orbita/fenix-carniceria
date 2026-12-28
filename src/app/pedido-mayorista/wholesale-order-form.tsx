@@ -1,5 +1,6 @@
 "use client";
 
+import { useWholesaleAvailability, WholesaleNotice, type WholesaleAvailability } from "../wholesale-availability";
 import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
 import { parseOrderTextDetailed } from "@/lib/orders/product-parser";
@@ -10,7 +11,9 @@ const exampleOrder = `3 lb blanda
 4 lb blanda
 2 lb molida especial`;
 
-export function WholesaleOrderForm() {
+export function WholesaleOrderForm({ initial }: { initial: WholesaleAvailability }) {
+  const availability = useWholesaleAvailability(initial);
+  const [receiptNotice, setReceiptNotice] = useState("");
   const [businessName, setBusinessName] = useState("");
   const [customerId, setCustomerId] = useState<number | null>(null);
   const [businesses, setBusinesses] = useState<BusinessOption[]>([]);
@@ -115,10 +118,11 @@ export function WholesaleOrderForm() {
         method: "POST",
         body: formData,
       });
-      const result = await response.json() as { error?: string; orderNumber?: string; registrationRequired?: boolean; paymentProofSaved?: boolean; warning?: string };
+      const result = await response.json() as { error?: string; notice?: string; orderNumber?: string; registrationRequired?: boolean; paymentProofSaved?: boolean; warning?: string };
       setRegistrationRequired(result.registrationRequired === true);
       if (!response.ok || !result.orderNumber) throw new Error(result.error || "No pudimos guardar el pedido.");
       setReceipt(result.orderNumber);
+      setReceiptNotice(result.notice ?? availability.notice);
       setPaymentProofStatus(paymentProof ? result.paymentProofSaved ? "saved" : "failed" : "none");
       setNotice({ kind: result.warning ? "error" : "success", message: result.warning || "Pedido guardado correctamente." });
     } catch (error) {
@@ -133,15 +137,24 @@ export function WholesaleOrderForm() {
   if (receipt) return (
     <section className="wholesale-order-card portal-receipt" role="status">
         <span className="portal-receipt-check">✓</span><p>Pedido recibido</p><h2>{receipt}</h2><strong>{businessName}</strong>
+      <WholesaleNotice message={receiptNotice} />
       <ul><li>Cada línea de tu pedido se guardó por separado.</li><li>La ruta asignada al establecimiento se aplicó automáticamente.</li></ul>
       {paymentProofStatus === "saved" ? <p className="portal-notice">Comprobante de pago guardado correctamente.</p> : null}
       {paymentProofStatus === "failed" ? <p className="portal-notice is-error">El pedido fue recibido, pero el comprobante quedó pendiente de revisión.</p> : null}
-      <button className="portal-primary-button" onClick={reset} type="button">Hacer otro pedido</button>
+      {!availability.closed && <button className="portal-primary-button" onClick={reset} type="button">Hacer otro pedido</button>}
+    </section>
+  );
+
+  if (availability.closed) return (
+    <section className="wholesale-order-card order-card">
+      <header className="portal-single-header"><h2>Volvemos el 4 de enero</h2></header>
+      <WholesaleNotice message={availability.notice} />
     </section>
   );
 
   return (
     <section className="wholesale-order-card order-card">
+      <WholesaleNotice message={availability.notice} />
       <header className="portal-single-header"><span>Pedido mayorista</span><h2>Datos y pedido en un solo formulario</h2><p>Escribe tu teléfono y cargaremos tus establecimientos registrados. Si tienes más de uno, podrás elegir para cuál vas a pedir.</p></header>
       <form className="portal-order-form" onSubmit={submit}>
         <div className="portal-customer-fields">

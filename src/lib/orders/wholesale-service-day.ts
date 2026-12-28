@@ -48,13 +48,39 @@ export function colombianHolidays(year: number) {
   return new Set([...fixed, ...mondayized, ...easterBased]);
 }
 
+const REOPENING = "2027-01-04";
+export const wholesaleHolidayNotice = "Mayoristas · Entregamos pedidos hasta el 31 de diciembre y volvemos a entregar el 4 de enero. Del 1 al 3 de enero estamos de vacaciones y no recibimos pedidos.";
+export const wholesaleClosedMessage = "Estamos de vacaciones. Del 1 al 3 de enero no recibimos ni entregamos pedidos mayoristas. Vuelve a hacer tu pedido a partir del 4 de enero.";
+
+export function isWholesaleVacation(day: string) {
+  return day >= "2027-01-01" && day < REOPENING;
+}
+
+export function wholesaleLocalDay(date: Date) {
+  return bogotaDay.format(date);
+}
+
+export function wholesaleWindow(now = new Date()) {
+  const day = wholesaleLocalDay(now);
+  if (isWholesaleVacation(day)) return { closed: true, notice: wholesaleClosedMessage };
+  if (day < "2026-12-28" || day >= REOPENING) return { closed: false, notice: "" };
+  const afterCutoff = wholesaleServiceDay(now.toISOString()) === REOPENING;
+  return {
+    closed: false,
+    notice: wholesaleHolidayNotice + (afterCutoff
+      ? " Ya pasó el corte de las 5 a. m. Los pedidos nuevos se despacharán a partir del 4 de enero."
+      : ""),
+  };
+}
+
 export function isWholesaleOperatingDay(day: string) {
+  if (isWholesaleVacation(day)) return false;
   const date = new Date(`${day}T12:00:00Z`);
   return date.getUTCDay() !== 0 && !colombianHolidays(date.getUTCFullYear()).has(day);
 }
 
 export function wholesaleServiceDay(receivedAt: string, requestedDeliveryDay?: string) {
-  if (requestedDeliveryDay) return requestedDeliveryDay;
+  if (requestedDeliveryDay) return isWholesaleVacation(requestedDeliveryDay) ? REOPENING : requestedDeliveryDay;
   let day = bogotaDay.format(new Date(new Date(receivedAt).getTime() - SERVICE_DAY_CUTOFF_MS + DAY_MS));
   while (!isWholesaleOperatingDay(day)) day = addDays(day, 1);
   return day;

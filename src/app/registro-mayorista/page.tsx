@@ -1,3 +1,5 @@
+import { connection } from "next/server";
+import { wholesaleWindow } from "@/lib/orders/wholesale-service-day";
 import type { Metadata } from "next";
 import Image from "next/image";
 
@@ -9,7 +11,8 @@ export const metadata: Metadata = {
   description: "Registra los datos de tu negocio para comprar como cliente mayorista de Fénix Carnes.",
 };
 
-export default function WholesaleRegistrationPage() {
+export default async function WholesaleRegistrationPage() {
+  await connection();
   return (
     <main className="registration-page">
       <div className="registration-shell">
@@ -28,7 +31,7 @@ export default function WholesaleRegistrationPage() {
         </header>
         <section className="registration-card">
           <header><span>Formulario de inscripción</span><h2>Cuéntanos sobre tu negocio</h2><p>Completa los campos marcados con *. Te tomará menos de 3 minutos.</p></header>
-          <RegistrationForm />
+          <RegistrationForm initial={wholesaleWindow()} />
         </section>
         <footer className="registration-contact">¿Necesitas ayuda? Escríbenos por el canal habitual de Fénix Carnes.</footer>
       </div>
