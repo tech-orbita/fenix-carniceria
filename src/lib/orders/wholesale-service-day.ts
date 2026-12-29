@@ -49,8 +49,8 @@ export function colombianHolidays(year: number) {
 }
 
 const REOPENING = "2027-01-04";
-export const wholesaleHolidayNotice = "Mayoristas · Entregamos pedidos hasta el 31 de diciembre y volvemos a entregar el 4 de enero. Del 1 al 3 de enero estamos de vacaciones y no recibimos pedidos.";
-export const wholesaleClosedMessage = "Estamos de vacaciones. Del 1 al 3 de enero no recibimos ni entregamos pedidos mayoristas. Vuelve a hacer tu pedido a partir del 4 de enero.";
+export const wholesaleHolidayNotice = "Mayoristas · Entregamos pedidos hasta el 31 de diciembre. Del 1 al 3 de enero no estaremos disponibles. Volvemos a entregar el 4 de enero.";
+export const wholesaleClosedMessage = "Del 1 al 3 de enero no estamos disponibles. Volvemos a recibir y entregar pedidos mayoristas el 4 de enero.";
 
 export function isWholesaleVacation(day: string) {
   return day >= "2027-01-01" && day < REOPENING;

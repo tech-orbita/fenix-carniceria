@@ -15,6 +15,8 @@ test("el aviso mayorista comienza el 28 de diciembre y respeta el corte de Bogot
   const message = wholesaleOrderConfirmationMessage({ customer: "Tienda", orderNumber: "FEN-123" }, notice);
   assert.match(message, /FEN-123/);
   assert.match(message, /31 de diciembre.*4 de enero/);
+  assert.match(message, /Del 1 al 3 de enero no estaremos disponibles/);
+  assert.doesNotMatch(message, /vacaciones/i);
   assert.match(message, /despacharán a partir del 4 de enero/);
 });
 
@@ -26,7 +28,8 @@ test("no permite recibir ni asignar entrega del 1 al 3, incluido el sábado", ()
     for (const time of ["00:00:00", "23:59:59"]) {
       const result = wholesaleWindow(new Date(day + "T" + time + "-05:00"));
       assert.equal(result.closed, true);
-      assert.match(result.notice, /no recibimos ni entregamos/);
+      assert.match(result.notice, /no estamos disponibles.*4 de enero/);
+      assert.doesNotMatch(result.notice, /vacaciones/i);
     }
   }
 });
